@@ -47,7 +47,7 @@ export function Practice({ storageKey, concept, course, learner, exercise }: { s
   return (
     <div className="grid gap-4">
       {exerciseId ? (
-        <ExercisePlayer api={api} exerciseId={exerciseId} />
+        <ExercisePlayer api={api} exerciseId={exerciseId} lesson={{ length: 5 }} homeHref={learner ? "/dashboard" : "/"} />
       ) : (
         error ? <div className="sx sx-card sx-loading">{error}</div> : <ExerciseSkeleton />
       )}

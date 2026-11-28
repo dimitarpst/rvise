@@ -144,3 +144,58 @@
 .sx-skeleton .sx-skeleton-stage { width: 100%; aspect-ratio: 4 / 3; border-radius: 16px; background: var(--sx-bg); }
 @keyframes sx-pulse { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .sx-skeleton i { animation: none; } }
+
+/* ── The lesson layout: the task as one clear line, the exercise, and one bar at the bottom
+      that holds the button and the feedback. ── */
+.sx-player { display: flex; flex-direction: column; gap: 0; }
+.sx-player .sx-head { align-items: center; }
+.sx-prompt { margin: 6px 0 14px !important; font-size: 21px !important; line-height: 1.3 !important; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+.sx-player .sx-stage { margin-top: 0; }
+.sx-stage-ok .sx-work svg { box-shadow: inset 0 0 0 2px var(--sx-ok); transition: box-shadow 0.3s; }
+
+/* Progress through a lesson: one segment per exercise. */
+.sx-track { display: flex; gap: 6px; margin-bottom: 16px; }
+.sx-track i { flex: 1; height: 8px; border-radius: 999px; background: var(--sx-line); transition: background 0.4s; }
+.sx-track i.sx-seg-done { background: var(--sx-ok); }
+.sx-track i.sx-seg-now { background: var(--sx-ink); }
+
+.sx-help { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.sx-player .sx-ask { margin-top: 8px; padding-top: 0; border-top: 0; }
+.sx-player .sx-steps { margin-top: 8px; animation: sx-open 0.2s ease-out; }
+
+/* The bottom bar. */
+.sx-foot { margin: 16px -20px -20px; padding: 14px 20px 18px; border-top: 1px solid var(--sx-line); border-radius: 0 0 23px 23px; display: grid; gap: 12px; animation: sx-rise 0.24s ease-out; }
+.sx-foot form { display: grid; gap: 12px; }
+.sx-foot-idle { animation: none; }
+.sx-foot-wrong { background: var(--sx-accent-soft); border-top-color: var(--sx-accent); }
+.sx-foot-right, .sx-foot-done { background: var(--sx-ok-soft); border-top-color: var(--sx-ok); }
+.sx-foot-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sx-foot-row > span { min-width: 0; }
+.sx-verdict { display: grid; gap: 6px; }
+.sx-verdict > b { font-size: 17px; }
+.sx-foot-wrong .sx-verdict > b { color: var(--sx-accent); }
+.sx-foot-right .sx-verdict > b, .sx-foot-done .sx-verdict > b { color: var(--sx-ok); }
+.sx-verdict label { font-weight: 600; margin-top: 6px; }
+.sx-button-big { padding: 13px 30px; font-size: 16px; min-width: 150px; }
+@keyframes sx-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sx-foot, .sx-player .sx-steps { animation: none; } }
+
+/* On the website the bar stays in reach while a long exercise scrolls. */
+.sx-lesson .sx-foot { position: sticky; bottom: 0; backdrop-filter: blur(10px); }
+.sx-lesson .sx-foot-idle { background: color-mix(in srgb, var(--sx-card) 88%, transparent); }
+@media (max-width: 520px) {
+  .sx-prompt { font-size: 18px !important; }
+  .sx-foot-row { flex-wrap: wrap; }
+  .sx-button-big { flex: 1; }
+}
+
+/* The end of a lesson. */
+.sx-finish { display: grid; gap: 10px; }
+.sx-finish h2 { font-size: 26px; }
+.sx-outcomes { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.sx-outcomes li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 14px; background: var(--sx-bg); animation: sx-rise 0.3s ease-out backwards; }
+.sx-outcomes li:nth-child(2) { animation-delay: 0.06s; } .sx-outcomes li:nth-child(3) { animation-delay: 0.12s; }
+.sx-outcomes li:nth-child(4) { animation-delay: 0.18s; } .sx-outcomes li:nth-child(5) { animation-delay: 0.24s; }
+.sx-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--sx-accent); }
+.sx-dot-ok { background: var(--sx-ok); }
+.sx-finish .sx-foot { animation: none; }
