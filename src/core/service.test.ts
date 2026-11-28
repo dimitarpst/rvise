@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { garbled, leaks, readVerdict, saysDontKnow, tooVague } from "./coach";
+import { garbled, leaks, pointsAtGap, readVerdict, saysDontKnow, tooVague } from "./coach";
 import { resetDb, db } from "./db";
 import { solution, type ExerciseSpec } from "./exercise";
 import { degree, loopsAt, withValue } from "./graph";
 import { createCourse, guest, publishCourse, saveCourse } from "./accounts";
 import { demoCourse } from "./course";
-import { classOverview, getProgress, listCourses, loadExercise, nextExercise, recentSteps, startPractice, studentOverview, submitFix, submitReflection, topics } from "./service";
+import { classOverview, getProgress, leftOut, listCourses, loadExercise, nextExercise, recentSteps, startPractice, studentOverview, submitFix, submitReflection, topics } from "./service";
 
 process.env.DATABASE_FILE = ":memory:";
 process.env.COACH = "off";
@@ -258,4 +258,34 @@ describe("topics anyone may try", () => {
     await nextExercise("web", student.learner, id);
     expect((await studentOverview("web", student.learner)).courses.map((c) => c.courseId)).toEqual([id]);
   });
+});
+
+describe("the lecture with the passage in question left out", () => {
+  const pages = [{ slide: 2, text: "The Sun is a star. Eight planets orbit it. In order from the Sun: Mercury, Venus, Earth, Mars. Earth is the third planet from the Sun. Jupiter is the largest planet." }];
+
+  it("drops every sentence that holds a key and keeps the rest word for word", () => {
+    const [page] = leftOut(pages, ["third"]);
+    expect(page.text).toBe("The Sun is a star. Eight planets orbit it. In order from the Sun: Mercury, Venus, Earth, Mars. […] Jupiter is the largest planet.");
+  });
+
+  it("matches whole words only, and takes a number with its decimals", () => {
+    expect(leftOut([{ slide: 4, text: "Mercury: 4900. Venus: 12100. Mars: 6800. Mars is about half as wide as Earth." }], ["Mars"])[0].text).toBe("Mercury: 4900. Venus: 12100. […]");
+    expect(leftOut([{ slide: 2, text: "Asia: 44.6. Africa: 30.4. Europe: 10.2." }], ["Africa"])[0].text).toBe("Asia: 44.6. […] Europe: 10.2.");
+    expect(leftOut(pages, ["art"])[0].text).toBe(pages[0].text);
+  });
+});
+
+describe("an answer that says what was kept from it", () => {
+  it("is caught, and an ordinary answer from the slide is not", () => {
+    expect(pointsAtGap("The Mercury entry is hidden from me, so I can't say what it should show.")).toBe(true);
+    expect(pointsAtGap("I can't give you the list, since the names of the giant planets aren't in the slide text I have.")).toBe(true);
+    expect(pointsAtGap("The Mercury entry is hidden from me.", ["Venus"])).toBe(false);
+    expect(pointsAtGap('On slide 2 the lecture says "Eight planets orbit it", so Pluto is not counted.')).toBe(false);
+    expect(pointsAtGap("I can't help with that one without giving the exercise away.")).toBe(false);
+  });
+});
+
+it("catches an answer that speaks of the text it has", () => {
+  expect(pointsAtGap("The lecture text I have doesn't name Venus anywhere, so I can't tell you.")).toBe(true);
+  expect(pointsAtGap("Pluto isn't mentioned on slide 2.")).toBe(false);
 });

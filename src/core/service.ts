@@ -618,9 +618,15 @@ export function explain(via: Via, exerciseId: string, learnerCode: string, quest
     const solved = r.status === "solved";
     // In a statement or flow exercise the slide text is the answer, so the model doesn't get it until the exercise is solved.
     const sealed = x.kind !== "diagram" && !solved;
+    // What it does get, where there is slide text: the lecture with the passage the exercise is about left out.
+    // The student can't open the slides here, so this is how they read them.
+    const part = sealed ? sealedPart(r, x) : null;
+    const pages = part ? leftOut(excerpts(c.id, k), part.keys).filter((p) => p.text.replace(/\[…\]/g, "").trim()) : [];
+    const open = part && pages.length ? { shows: part.shows, about: part.keys } : null;
     const answer = await coach.explain({
       concept: sealed ? { ...k, summary: "" } : k, lecture: c.lecture, task: x.task, steps: x.steps, question: question.trim().slice(0, 600), solved,
-      slides: sealed ? [] : excerpts(c.id, k),
+      slides: sealed ? pages : excerpts(c.id, k),
+      leftOut: open,
       attempts: tries.map((a) => ({
         correct: !!a.correct,
         brokenStep: a.step === null ? null : x.steps[a.step],
@@ -628,10 +634,49 @@ export function explain(via: Via, exerciseId: string, learnerCode: string, quest
       })),
       // Until it is solved, the model isn't told where the mistake is, so it can't give it away.
       planted: solved ? x.plantedAt : null,
-      secret: solved ? [] : x.secret,
+      secret: solved ? [] : open && part ? part.secret : x.secret,
     });
     return { answer, source: sourceOf(c, k), solved };
   });
+}
+
+const tellingWords = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+(?:[.,]\d+)?/gu) ?? [];
+const asPattern = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The lecture text with the passage an exercise is about taken out: every sentence that holds one of the
+ * `keys` becomes "[…]". With it a question can be answered from the slide, in the slide's words, without
+ * the answer to the exercise being read off it.
+ */
+export function leftOut(pages: { slide: number; text: string }[], keys: string[]) {
+  const tests = keys.filter((k) => k.trim()).map((k) => new RegExp(`(^|[^\\p{L}\\p{N}])${asPattern(k.trim())}($|[^\\p{L}\\p{N}])`, "iu"));
+  return pages.map((p) => ({
+    slide: p.slide,
+    text: p.text.split(/(?<=[.!?])\s+/).map((sentence) => (tests.some((t) => t.test(sentence)) ? "[…]" : sentence)).join(" ").replace(/(\[…\] ?)+/g, "[…] ").trim(),
+  }));
+}
+
+/**
+ * For an unsolved exercise answered with a tap: what names the passage it is about (`keys`, to leave it out
+ * of the lecture text), what an answer must not contain (`secret`), and what the student is looking at.
+ */
+function sealedPart(r: ExerciseRow, x: ReturnType<typeof shape>): { keys: string[]; secret: string[]; shows: string } | null {
+  if (x.kind === "statement") {
+    const planted = JSON.parse(r.planted) as Statement;
+    const changed = new Set(tellingWords(planted.wrong));
+    // The words the lecture has and the changed sentence doesn't: "third" against "fourth", "Canberra" against "Sydney".
+    const own = [...new Set(tellingWords(planted.right).filter((w) => !changed.has(w)))];
+    return { keys: own.length ? own : [planted.right.replace(/[.!?]$/, "")], secret: own.filter((w) => w.length >= 4 || /\d/.test(w)), shows: "a few sentences" };
+  }
+  if (x.kind === "spot" && x.spec.template === "chart") {
+    const [label, value] = x.planted.was.split(": ");
+    return { keys: [label], secret: [(value.match(/\d[\d.,]*/) ?? [""])[0].replace(/[.,]$/, "")].filter(Boolean), shows: "a bar chart" };
+  }
+  if (x.kind === "spot" && x.spec.template === "groups") {
+    const item = x.planted.was.match(/^"(.*?)"/)?.[1];
+    return item ? { keys: [item], secret: [], shows: "items sorted into groups" } : null;
+  }
+  return null;
 }
 
 /**
