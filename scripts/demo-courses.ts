@@ -23,7 +23,7 @@ const COURSES: DemoCourse[] = [
       "The Solar System. Eight planets, one star, and how they compare.",
       "The Sun and its planets. The Sun is a star. Eight planets orbit it. In order from the Sun: Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus, Neptune. Mercury is the closest planet to the Sun. Neptune is the farthest. Earth is the third planet from the Sun. Jupiter is the largest planet.",
       "Two kinds of planet. Rocky planets: Mercury, Venus, Earth, Mars. They are small and have a solid surface. Giant planets: Jupiter, Saturn, Uranus, Neptune. They are large and have no solid surface to stand on.",
-      "How big are the rocky planets? Diameter in thousand km. Mercury: 4.9. Venus: 12.1. Earth: 12.8. Mars: 6.8. Earth is the largest of the four, Venus is almost the same size, Mars is about half as wide as Earth.",
+      "How big are the rocky planets? Diameter in km. Mercury: 4900. Venus: 12100. Earth: 12800. Mars: 6800. Earth is the largest of the four, Venus is almost the same size, Mars is about half as wide as Earth.",
       "How long is a year? The time a planet takes to go once around the Sun, in Earth days. Mercury: 88. Venus: 225. Earth: 365. Mars: 687. The farther a planet is from the Sun, the longer its year.",
       "Earth, Moon and light. Light from the Sun takes about 8 minutes to reach Earth. The Moon goes around the Earth about once every 27 days. Earth turns once on its axis every 24 hours, which gives day and night. Earth's axis is tilted, which gives the seasons. The Moon does not make its own light: it reflects sunlight.",
     ],
@@ -43,7 +43,7 @@ const COURSES: DemoCourse[] = [
       {
         id: "size-of-the-rocky-planets", title: "Size of the rocky planets", summary: "Earth is the widest rocky planet, Venus is nearly the same, Mars is about half as wide, and Mercury is the smallest.",
         source: "slide 4", file: SOLAR, from: 4, to: 4, template: "chart",
-        chart: { slide: 4, title: "Diameter of the rocky planets, in thousand km", unit: "", bars: [{ label: "Mercury", value: 4.9 }, { label: "Venus", value: 12.1 }, { label: "Earth", value: 12.8 }, { label: "Mars", value: 6.8 }] },
+        chart: { slide: 4, title: "Diameter of the rocky planets", unit: " km", bars: [{ label: "Mercury", value: 4900 }, { label: "Venus", value: 12100 }, { label: "Earth", value: 12800 }, { label: "Mars", value: 6800 }] },
       },
       {
         id: "length-of-a-year", title: "How long a year is", summary: "A year is one trip around the Sun, and it gets longer the farther out a planet is: 88 days on Mercury, 687 on Mars.",
@@ -81,7 +81,7 @@ const COURSES: DemoCourse[] = [
       {
         id: "continents-by-size", title: "The continents by size", summary: "Asia is by far the largest continent, Africa is second, and Europe is smaller than Antarctica.",
         source: "slide 2", file: GEO, from: 2, to: 2, template: "chart",
-        chart: { slide: 2, title: "Area of the continents, in million km²", unit: "", bars: [{ label: "Asia", value: 44.6 }, { label: "Africa", value: 30.4 }, { label: "North America", value: 24.7 }, { label: "South America", value: 17.8 }, { label: "Antarctica", value: 14.2 }, { label: "Europe", value: 10.2 }] },
+        chart: { slide: 2, title: "Area of the continents", unit: "M km²", bars: [{ label: "Asia", value: 44.6 }, { label: "Africa", value: 30.4 }, { label: "North America", value: 24.7 }, { label: "South America", value: 17.8 }, { label: "Antarctica", value: 14.2 }, { label: "Europe", value: 10.2 }] },
       },
       says(GEO, "capitals", "Capitals that are not the biggest city", 3, "Several well-known countries have a capital that is not their largest city: Canberra, Ottawa, Brasília, Ankara, Bern.", [
         ["The capital of Australia is Canberra.", "The capital of Australia is Sydney.", "Slide 3 gives Canberra. Sydney is the largest city, not the capital."],
@@ -228,14 +228,14 @@ const COURSES: DemoCourse[] = [
  */
 const OPENING: Record<string, [concept: string, seed: number, mistake: string][]> = {
   [SOLAR]: [
-    ["size-of-the-rocky-planets", 30, "Mars drawn at 13.6, wider than Earth"],
+    ["size-of-the-rocky-planets", 30, "Mars drawn at 13600 km, wider than Earth"],
     ["rocky-and-giant-planets", 6, "Jupiter under the rocky planets"],
     ["order-of-the-planets", 16, "Earth is the fourth planet from the Sun"],
     ["length-of-a-year", 2, "Earth's year drawn at 183 days"],
     ["earth-moon-and-light", 1, "The Moon makes its own light"],
   ],
   [GEO]: [
-    ["continents-by-size", 23, "Asia drawn at 22.3, smaller than Africa"],
+    ["continents-by-size", 23, "Asia drawn at 22.3M km², smaller than Africa"],
     ["which-continent", 12, "Egypt under South America"],
     ["capitals", 10, "The capital of Australia is Sydney"],
     ["longest-rivers", 8, "The Nile drawn at 3325 km, half the others"],
