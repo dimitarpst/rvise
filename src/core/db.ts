@@ -1,7 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { app } from "@/config/app";
 import { demoCourse } from "./course";
 
 const SCHEMA = `
@@ -87,7 +86,8 @@ const SCHEMA_VERSION = 4;
 export function db(): DatabaseSync {
   if (holder.__db && holder.__schema === SCHEMA_VERSION) return holder.__db;
   const dir = process.env.DATA_DIR ?? join(process.cwd(), "data");
-  const file = process.env.DATABASE_FILE ?? join(dir, `${app.name}.db`);
+  // A fixed file name, so renaming the product never starts an empty database.
+  const file = process.env.DATABASE_FILE ?? join(dir, "app.db");
   if (file !== ":memory:") mkdirSync(dir, { recursive: true });
   const d = holder.__db ?? new DatabaseSync(file);
   d.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 4000;");

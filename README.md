@@ -1,6 +1,4 @@
-# [sic]
-
-*Working name. In print, "[sic]" marks a mistake that was left in on purpose.*
+# rvise
 
 A study tool for university courses. The lecturer uploads a lecture once. Students learn it
 by fixing deliberately broken diagrams built from that lecture, and the lecturer sees where
@@ -206,10 +204,6 @@ One small Ubuntu server. `deploy/setup.sh` installs Node, Caddy (HTTPS) and the 
 - The official MCP TypeScript SDK and MCP Apps for the server and the chat panel.
 - Auth.js for sign-in, unpdf to read lecture PDFs, SQLite (with its built-in full-text search) through Node's built-in driver. Amazon Bedrock for the model.
 - The diagram editor is plain SVG, so loops and parallel edges draw properly.
-
-## Still open
-
-- The final name.
 
 ## Demo course
 

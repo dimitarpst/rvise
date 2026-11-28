@@ -27,9 +27,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <NextTopLoader color="var(--mark)" height={3} showSpinner={false} shadow={false} />
         <header className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 py-4">
           <Link href={user ? "/home" : "/"} className="font-mono text-xl font-bold tracking-tight">
-            <span className="text-mark">[</span>
             {app.name}
-            <span className="text-mark">]</span>
           </Link>
           <nav className="flex flex-wrap items-center gap-1 text-sm font-medium">
             {user?.role === "lecturer" ? (
