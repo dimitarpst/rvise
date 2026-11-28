@@ -15,7 +15,7 @@ import { ICONS } from "./icon";
 
 const PANEL_URI = `ui://${app.mcpServerName}/exercise.html`;
 
-const instructions = (signedIn: boolean) => `${app.displayName} is a study tool: the student learns a lecture by finding and repairing the one planted mistake in an exercise built from it. An exercise is a diagram to repair, or something from the lecture with one part changed that the student taps: a few sentences, a bar chart, two groups, a piece of code. On a tapped exercise a second miss shows the answer, and the same idea comes back once.
+const instructions = (signedIn: boolean) => `${app.displayName} is a study tool: the student learns a lecture by finding and repairing the one planted mistake in an exercise built from it. An exercise is a diagram to repair, or something from the lecture with one part changed that the student taps: a few sentences, a bar chart, two groups, a piece of code, a reaction drawn in a flask. On a tapped exercise a second miss shows the answer, and the same idea comes back once.
 
 Who the student is:
 ${signedIn

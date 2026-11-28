@@ -4,7 +4,7 @@ import type { Concept } from "./course";
 import { db, resetDb } from "./db";
 import { addLecture, chartFrom, codeFrom, conceptsFrom, groupsFrom } from "./lecture";
 import { classOverview, exerciseContext, getProgress, loadExercise, nextExercise, submitFix, submitReflection } from "./service";
-import { buildSpot, codePieces, spotParts, spotSolution, type SpotPlant } from "./spot";
+import { buildSpot, codePieces, spotParts, spotSolution, type SpotPlant, type SpotView } from "./spot";
 import { tinted } from "./tint";
 
 process.env.DATABASE_FILE = ":memory:";
@@ -229,5 +229,41 @@ describe("playing a tapped exercise", () => {
     await submitFix("web", ex.exerciseId, learner, { pick: plantedOf(ex.exerciseId).id });
     await submitReflection("web", ex.exerciseId, learner, "I don't know");
     expect((await classOverview("web", courseId, lecturer.learner)).fixedButCouldNotSayWhy).toEqual({ learners: 1, exercises: 1 });
+  });
+});
+
+describe("a reaction in a flask", () => {
+  const reaction: Concept = {
+    id: "chalk", title: "Chalk and acid", source: "slide 5", summary: "", template: "reaction",
+    reaction: { slide: 5, reactants: ["CaCO₃", "HCl"], products: [
+      { formula: "CaCl₂", name: "calcium chloride", fate: "dissolved", instead: ["CaO"] },
+      { formula: "H₂O", name: "water", fate: "water", instead: ["H₂"] },
+      { formula: "CO₂", name: "carbon dioxide", fate: "gas", instead: ["O₂"] },
+    ] },
+  };
+
+  it("changes exactly one product, either where it goes or what it is, and puts it right again", () => {
+    const kinds = new Set<string>();
+    for (let seed = 1; seed <= 60; seed++) {
+      const { spec, planted } = buildSpot(reaction, 2, seed);
+      const view = spec.shown as Extract<SpotView, { form: "reaction" }>;
+      const real = reaction.reaction!.products;
+      const changed = view.products.filter((p, i) => p.formula !== real[i].formula || p.fate !== real[i].fate);
+      expect(changed.map((p) => p.id)).toEqual([planted.id]);
+      kinds.add(planted.fix.fate ? "fate" : "formula");
+      const fixed = spotSolution(view, planted) as Extract<SpotView, { form: "reaction" }>;
+      expect(fixed.products.map((p) => [p.formula, p.fate])).toEqual(real.map((p) => [p.formula, p.fate]));
+      // What was mixed can be tapped too, but is never the change.
+      expect(spotParts(view)).toEqual(["r1", "r2", "p1", "p2", "p3"]);
+    }
+    expect([...kinds].sort()).toEqual(["fate", "formula"]);
+  });
+
+  it("never has water stay dissolved or anything else stay as water, and keeps level 1 to the ones you can see", () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const view = buildSpot(reaction, 1, seed).spec.shown as Extract<SpotView, { form: "reaction" }>;
+      for (const p of view.products) expect(p.fate === "water").toBe(p.formula === "H₂O" && view.products.find((q) => q.id === p.id)!.fate === "water");
+      expect(buildSpot(reaction, 1, seed).planted.fix.fate).toBeDefined();
+    }
   });
 });

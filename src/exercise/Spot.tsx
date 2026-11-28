@@ -1,6 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
+import type { Fate } from "@/core/course";
 import { spotSolution, type SpotFix, type SpotView } from "@/core/spot";
 
 /**
@@ -26,6 +27,7 @@ export function Spot({ view, tried, look, answer, busy, onTap }: {
   });
 
   if (shown.form === "chart") return <Bars view={shown} tone={tone} tap={tap} look={over ? [] : look} over={over} />;
+  if (shown.form === "reaction") return <Flask view={shown} tone={tone} tap={tap} over={over} />;
 
   if (shown.form === "groups") {
     return (
@@ -103,6 +105,107 @@ function Bars({ view, tone, tap, look, over }: {
           );
         })}
         <line className="sx-axis" x1={8} y1={zero} x2={W - 8} y2={zero} />
+      </svg>
+    </figure>
+  );
+}
+
+// ───────────────────────── a reaction in a flask ─────────────────────────
+
+// An Erlenmeyer flask: neck from x 156 to 204, body out to 62 and 298 at the bottom (y 250). The liquid's surface is
+// at y 128. Three rows: gas above the neck, what stays in the liquid just under the surface, solids on the bottom.
+const GLASS = "M156 30 L156 84 L64 238 Q58 250 72 250 L288 250 Q302 250 296 238 L204 84 L204 30";
+const SURFACE = 128;
+const sideAt = (y: number) => 156 - ((y - 84) * 92) / 154;
+const LIQUID = `M${sideAt(SURFACE)} ${SURFACE} L64 238 Q58 250 72 250 L288 250 Q302 250 296 238 L${360 - sideAt(SURFACE)} ${SURFACE} Z`;
+const LIQUID_ROW = SURFACE + 26;
+const SOLID_ROW = 212;
+/** Where labels in the liquid row may go: inside the glass at that height. */
+const LIQUID_FROM = sideAt(LIQUID_ROW) + 2;
+
+/** Spread `n` things evenly between `from` and `to`, centred. */
+const spread = (n: number, from: number, to: number) => Array.from({ length: n }, (_, i) => from + ((i + 0.5) * (to - from)) / n);
+/** The same "random" offsets every time for the same index: the drawing never jumps between renders. */
+const jitter = (i: number, k: number) => {
+  const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+const FATE_LABEL: Record<Fate, string> = { gas: "gas ↑", precipitate: "solid ↓", dissolved: "dissolved", water: "water" };
+
+/** A product's tag: its formula, and under it in small type where it goes. One compact piece, so tags never collide. */
+function Label({ x, y, formula, fate }: { x: number; y: number; formula: string; fate: Fate }) {
+  const w = Math.max(58, formula.length * 9 + 22);
+  return (
+    <g className="sx-flask-label">
+      <rect x={x - w / 2} y={y - 20} width={w} height={40} rx={14} />
+      <text x={x} y={y - 5}>{formula}</text>
+      <text className="sx-flask-fate" x={x} y={y + 11}>{FATE_LABEL[fate]}</text>
+    </g>
+  );
+}
+
+/**
+ * What was mixed, written above; then the flask after the reaction, each product drawn where it ends up:
+ * bubbles that rise out of the neck, grains that settle to the bottom in their own colour, specks that stay
+ * in the liquid. One product is the wrong substance, or is drawn going the wrong way. Every part can be tapped.
+ */
+function Flask({ view, tone, tap, over }: {
+  view: Extract<SpotView, { form: "reaction" }>; tone: (id: string) => string; tap: (id: string) => object; over: boolean;
+}) {
+  const gas = view.products.filter((p) => p.fate === "gas");
+  const solid = view.products.filter((p) => p.fate === "precipitate");
+  const liquid = view.products.filter((p) => p.fate === "dissolved" || p.fate === "water");
+  const gasX = spread(gas.length, 120, 240);
+  const solidX = spread(solid.length, 110, 250);
+  const liquidX = spread(liquid.length, LIQUID_FROM, 360 - LIQUID_FROM);
+  return (
+    <figure className={`sx-flask${over ? " sx-over" : ""}`}>
+      <figcaption className="sx-flask-mixed">
+        {view.reactants.map((r, i) => (
+          <span key={r.id} className="sx-flask-mix">
+            {i > 0 && <span className="sx-flask-plus">+</span>}
+            <span className={`sx-chip-part sx-reagent${tone(r.id)}`} {...tap(r.id)}>{r.formula}</span>
+          </span>
+        ))}
+        <span className="sx-flask-plus">→</span>
+      </figcaption>
+      <svg viewBox="0 -28 360 304" role="group" aria-label={`${view.reactants.map((r) => r.formula).join(" + ")}, after mixing`}>
+        <path className="sx-flask-liquid" d={LIQUID} />
+        <path className="sx-flask-glass" d={GLASS} />
+
+        {gas.map((p, n) => (
+          <g key={p.id} className={`sx-flask-part${tone(p.id)}`} {...tap(p.id)} aria-label={`${p.formula}, ${FATE_LABEL[p.fate]}`}>
+            <rect className="sx-flask-hit" x={gasX[n] - 46} y={-28} width={92} height={SURFACE + 24} rx={14} />
+            {Array.from({ length: 7 }, (_, i) => (
+              <circle key={i} className="sx-bubble" cx={166 + jitter(i, n) * 28} cy={SURFACE - 4} r={3 + jitter(i, n + 7) * 3.5}
+                style={{ animationDelay: `${(i * 0.37 + n * 0.2).toFixed(2)}s` }} />
+            ))}
+            <Label x={gasX[n]} y={6} formula={p.formula} fate={p.fate} />
+          </g>
+        ))}
+
+        {liquid.map((p, n) => (
+          <g key={p.id} className={`sx-flask-part${tone(p.id)}`} {...tap(p.id)} aria-label={`${p.formula}, ${FATE_LABEL[p.fate]}`}>
+            <rect className="sx-flask-hit" x={liquidX[n] - 36} y={SURFACE + 2} width={72} height={58} rx={12} />
+            {p.fate === "dissolved" && Array.from({ length: 9 }, (_, i) => (
+              <circle key={i} className="sx-speck" cx={liquidX[n] - 34 + jitter(i, n + 3) * 68} cy={SURFACE + 10 + jitter(i, n + 5) * 54} r={1.8}
+                style={{ animationDelay: `${(i * 0.41).toFixed(2)}s`, fill: p.color }} />
+            ))}
+            <Label x={liquidX[n]} y={LIQUID_ROW} formula={p.formula} fate={p.fate} />
+          </g>
+        ))}
+
+        {solid.map((p, n) => (
+          <g key={p.id} className={`sx-flask-part${tone(p.id)}`} {...tap(p.id)} aria-label={`${p.formula}, ${FATE_LABEL[p.fate]}`}>
+            <rect className="sx-flask-hit" x={solidX[n] - 54} y={SOLID_ROW - 24} width={108} height={62} rx={12} />
+            {Array.from({ length: 16 }, (_, i) => (
+              <circle key={i} className="sx-grain" cx={solidX[n] - 46 + jitter(i, n + 11) * 92} cy={245 - jitter(i, n + 13) * 7} r={3 + jitter(i, n + 17) * 1.6}
+                style={{ animationDelay: `${(i * 0.07).toFixed(2)}s`, fill: p.color }} />
+            ))}
+            <Label x={solidX[n]} y={SOLID_ROW} formula={p.formula} fate={p.fate} />
+          </g>
+        ))}
       </svg>
     </figure>
   );

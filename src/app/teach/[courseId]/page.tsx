@@ -147,7 +147,7 @@ async function Sections({ userId, learner, courseId }: Who) {
               <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-2 font-semibold">
                   {k.title}
-                  <Badge variant="secondary">{k.template === "statement" ? `${k.statements?.length ?? 0} sentences` : k.template === "chart" ? "Chart" : k.template === "groups" ? "Groups" : k.template === "code" ? "Code" : "Diagram"}</Badge>
+                  <Badge variant="secondary">{k.template === "statement" ? `${k.statements?.length ?? 0} sentences` : k.template === "chart" ? "Chart" : k.template === "groups" ? "Groups" : k.template === "code" ? "Code" : k.template === "reaction" ? "Reaction" : "Diagram"}</Badge>
                 </p>
                 <p className="text-sm text-muted-foreground">{[k.file, k.source].filter(Boolean).join(", ")}</p>
               </div>

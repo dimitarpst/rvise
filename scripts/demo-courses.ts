@@ -14,6 +14,7 @@ const SOLAR = "The Solar System";
 const GEO = "World Geography";
 const FOOD = "Healthy Eating";
 const MATHS = "Everyday Maths";
+const CHEM = "Chemistry";
 
 const COURSES: DemoCourse[] = [
   {
@@ -218,6 +219,78 @@ const COURSES: DemoCourse[] = [
       "order-of-operations": ["You multiply before you add, so it's 2 plus 12.", "Brackets go first.", "The power comes before the times, 3 squared is 9 and then times 2.", "Division before the minus, so 10 minus 2."],
     },
   },
+  {
+    title: CHEM,
+    file: CHEM,
+    pages: [
+      "Chemistry: reactions you can see. When two substances react, each product goes one of three ways: it leaves the liquid as a gas, it settles out as a solid (a precipitate), or it stays dissolved.",
+      "Carbonic acid breaks down. H₂CO₃ breaks down into water, H₂O, and carbon dioxide, CO₂. The CO₂ leaves the liquid as a gas: this is the fizz in a soft drink. The H₂O stays as water.",
+      "Lead iodide, the golden rain. Pb(NO₃)₂ + KI gives lead iodide, PbI₂, and potassium nitrate, KNO₃. PbI₂ does not dissolve in water: it settles out as a bright yellow solid. KNO₃ stays dissolved. Lead compounds very often fall out as a precipitate.",
+      "Zinc and hydrochloric acid. Zn + HCl gives zinc chloride, ZnCl₂, and hydrogen, H₂. The H₂ leaves as a gas: the zinc fizzes. The ZnCl₂ stays dissolved.",
+      "Chalk and hydrochloric acid. CaCO₃ + HCl gives calcium chloride, CaCl₂, water, H₂O, and carbon dioxide, CO₂. The CO₂ bubbles off as a gas. The CaCl₂ stays dissolved. The H₂O stays as water.",
+      "Copper hydroxide. CuSO₄ + NaOH gives copper hydroxide, Cu(OH)₂, and sodium sulfate, Na₂SO₄. Cu(OH)₂ settles out as a pale blue solid. Na₂SO₄ stays dissolved.",
+      "Silver chloride. AgNO₃ + NaCl gives silver chloride, AgCl, and sodium nitrate, NaNO₃. AgCl settles out as a white solid. NaNO₃ stays dissolved.",
+    ],
+    concepts: [
+      {
+        id: "carbonic-acid-breaks-down", title: "Carbonic acid breaks down", source: "slide 2", file: CHEM, from: 2, to: 2, template: "reaction",
+        summary: "H₂CO₃ breaks down into water and carbon dioxide; the CO₂ leaves as a gas and the water stays.",
+        reaction: { slide: 2, reactants: ["H₂CO₃"], products: [
+          { formula: "H₂O", name: "water", fate: "water", instead: ["H₂"] },
+          { formula: "CO₂", name: "carbon dioxide", fate: "gas", instead: ["O₂", "CO"] },
+        ] },
+      },
+      {
+        id: "lead-iodide", title: "Lead iodide, the golden rain", source: "slide 3", file: CHEM, from: 3, to: 3, template: "reaction",
+        summary: "Lead nitrate and potassium iodide give lead iodide, which settles out as a yellow solid, and potassium nitrate, which stays dissolved.",
+        reaction: { slide: 3, reactants: ["Pb(NO₃)₂", "KI"], products: [
+          { formula: "PbI₂", name: "lead iodide", fate: "precipitate", color: "#e8b91a", instead: ["PbO"] },
+          { formula: "KNO₃", name: "potassium nitrate", fate: "dissolved", instead: ["KNO₂"] },
+        ] },
+      },
+      {
+        id: "zinc-and-acid", title: "Zinc and hydrochloric acid", source: "slide 4", file: CHEM, from: 4, to: 4, template: "reaction",
+        summary: "Zinc in hydrochloric acid gives zinc chloride, which stays dissolved, and hydrogen, which leaves as a gas.",
+        reaction: { slide: 4, reactants: ["Zn", "HCl"], products: [
+          { formula: "ZnCl₂", name: "zinc chloride", fate: "dissolved", instead: ["ZnO"] },
+          { formula: "H₂", name: "hydrogen", fate: "gas", instead: ["Cl₂", "O₂"] },
+        ] },
+      },
+      {
+        id: "chalk-and-acid", title: "Chalk and hydrochloric acid", source: "slide 5", file: CHEM, from: 5, to: 5, template: "reaction",
+        summary: "Chalk in hydrochloric acid gives calcium chloride, which stays dissolved, water, and carbon dioxide, which bubbles off as a gas.",
+        reaction: { slide: 5, reactants: ["CaCO₃", "HCl"], products: [
+          { formula: "CaCl₂", name: "calcium chloride", fate: "dissolved", instead: ["CaO"] },
+          { formula: "H₂O", name: "water", fate: "water", instead: ["H₂"] },
+          { formula: "CO₂", name: "carbon dioxide", fate: "gas", instead: ["O₂", "H₂"] },
+        ] },
+      },
+      {
+        id: "copper-hydroxide", title: "Copper hydroxide", source: "slide 6", file: CHEM, from: 6, to: 6, template: "reaction",
+        summary: "Copper sulfate and sodium hydroxide give copper hydroxide, which settles out as a pale blue solid, and sodium sulfate, which stays dissolved.",
+        reaction: { slide: 6, reactants: ["CuSO₄", "NaOH"], products: [
+          { formula: "Cu(OH)₂", name: "copper hydroxide", fate: "precipitate", color: "#5aa9e6", instead: ["CuO"] },
+          { formula: "Na₂SO₄", name: "sodium sulfate", fate: "dissolved", instead: ["Na₂S"] },
+        ] },
+      },
+      {
+        id: "silver-chloride", title: "Silver chloride", source: "slide 7", file: CHEM, from: 7, to: 7, template: "reaction",
+        summary: "Silver nitrate and table salt give silver chloride, which settles out as a white solid, and sodium nitrate, which stays dissolved.",
+        reaction: { slide: 7, reactants: ["AgNO₃", "NaCl"], products: [
+          { formula: "AgCl", name: "silver chloride", fate: "precipitate", color: "#f4f4f2", instead: ["Ag₂O"] },
+          { formula: "NaNO₃", name: "sodium nitrate", fate: "dissolved", instead: ["NaNO₂"] },
+        ] },
+      },
+    ],
+    voices: {
+      "carbonic-acid-breaks-down": ["CO2 is a gas, it bubbles away, it doesn't sink.", "That's the fizz, the CO2 leaves as gas.", "It breaks into water and CO2, not oxygen.", "carbon dioxide goes up, water stays"],
+      "lead-iodide": ["Lead iodide doesn't dissolve, it falls down as the yellow stuff.", "Lead compounds settle out, it should be at the bottom.", "PbI2 is the yellow solid, not dissolved.", "the lead goes with the iodide, not oxygen"],
+      "zinc-and-acid": ["Zinc in acid gives hydrogen, not chlorine.", "The gas from zinc and acid is hydrogen.", "Zinc chloride stays in the liquid, the hydrogen bubbles off.", "H2 is the gas, it can't sink"],
+      "chalk-and-acid": ["Chalk and acid make CO2, that's the bubbles.", "Calcium chloride is dissolved, it's not calcium oxide.", "CO2 goes up as a gas, the rest stays in the liquid.", "it should be CaCl2, the chlorine comes from the acid"],
+      "copper-hydroxide": ["Copper hydroxide is the blue solid, it settles.", "Cu(OH)2 falls out, it doesn't stay dissolved.", "The sodium sulfate stays dissolved, the copper one sinks.", "it's copper hydroxide not copper oxide"],
+      "silver-chloride": ["Silver chloride is the white solid at the bottom.", "AgCl doesn't dissolve, it falls out.", "Sodium nitrate stays dissolved.", "the silver goes with the chloride"],
+    },
+  },
 ];
 
 /**
@@ -254,6 +327,15 @@ const OPENING: Record<string, [concept: string, seed: number, mistake: string][]
     ["percentage-of-a-number", 16, "50% of 80 is 160"],
     ["order-of-operations", 10, "2 + 3 × 4 = 20"],
     ["mean-median-mode", 10, "The mean of 2, 3, 3, 4, 18 is 3"],
+  ],
+  // Both kinds of mistake: a product going the wrong way, and the wrong product.
+  [CHEM]: [
+    ["carbonic-acid-breaks-down", 6, "CO₂ drawn settling to the bottom as a solid"],
+    ["lead-iodide", 9, "PbI₂ drawn staying dissolved"],
+    ["zinc-and-acid", 2, "Cl₂ instead of H₂ bubbling off"],
+    ["chalk-and-acid", 12, "CaO instead of CaCl₂"],
+    ["copper-hydroxide", 9, "Cu(OH)₂ drawn staying dissolved"],
+    ["silver-chloride", 7, "AgCl drawn leaving as a gas"],
   ],
 };
 

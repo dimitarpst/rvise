@@ -27,6 +27,19 @@ export type Groups = { slide: number; groups: { name: string; items: string[] }[
 /** A piece of code from a slide, line by line. */
 export type Code = { slide: number; language: string; lines: string[] };
 
+/** Where a product of a reaction ends up: it leaves as a gas, settles out as a solid, stays dissolved, or is the water itself. */
+export type Fate = "gas" | "precipitate" | "dissolved" | "water";
+
+/**
+ * A reaction from one slide: what is mixed, what comes out, and where each product goes. `instead` lists
+ * wrong substances that could be shown in a product's place; `color` is the colour of a solid that settles.
+ */
+export type Reaction = {
+  slide: number;
+  reactants: string[];
+  products: { formula: string; name: string; fate: Fate; color?: string; instead?: string[] }[];
+};
+
 export type Concept = {
   id: string;
   title: string;
@@ -38,7 +51,7 @@ export type Concept = {
    * boxes and arrows, "statement" for finding the false sentence, or one of the three where the student
    * taps the changed part: a bar "chart", two "groups", a piece of "code".
    */
-  template: TemplateId | "statement" | "flow" | "chart" | "groups" | "code";
+  template: TemplateId | "statement" | "flow" | "chart" | "groups" | "code" | "reaction";
   /**
    * The exercise everyone meets first for this concept: the seed it is built from. Without it the first one
    * is drawn like any other. Set for a course that is shown to people, so its opening lesson is a known one.
@@ -56,6 +69,8 @@ export type Concept = {
   chart?: Chart;
   groups?: Groups;
   code?: Code;
+  /** Only for the "reaction" kind: drawn as a flask, with one product wrong or going the wrong way. */
+  reaction?: Reaction;
 };
 
 export type Course = {

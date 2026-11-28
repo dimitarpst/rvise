@@ -1,4 +1,4 @@
-import type { Chart, Code, Concept, Groups } from "./course";
+import type { Chart, Code, Concept, Fate, Groups, Reaction } from "./course";
 import { rng } from "./rng";
 import type { Level } from "./templates";
 
@@ -7,8 +7,8 @@ import type { Level } from "./templates";
 // in the wrong group, a piece of code with one token swapped. Code plants the change and knows where
 // it is, so code does the checking, for any subject.
 
-export type SpotKind = "chart" | "groups" | "code";
-export const SPOT_KINDS: readonly SpotKind[] = ["chart", "groups", "code"];
+export type SpotKind = "chart" | "groups" | "code" | "reaction";
+export const SPOT_KINDS: readonly SpotKind[] = ["chart", "groups", "code", "reaction"];
 export const isSpot = (template: string): template is SpotKind => (SPOT_KINDS as readonly string[]).includes(template);
 
 /** A piece of a code line. Only pieces with an id can be tapped. `tint` is its colour, light then dark. */
@@ -18,7 +18,13 @@ export type Piece = { id: string | null; text: string; tint?: [string, string] }
 export type SpotView =
   | { form: "chart"; title: string; unit: string; bars: { id: string; label: string; value: number }[] }
   | { form: "groups"; groups: { name: string; items: { id: string; text: string }[] }[] }
-  | { form: "code"; language: string; lines: Piece[][] };
+  | { form: "code"; language: string; lines: Piece[][] }
+  | {
+      form: "reaction";
+      /** What is mixed. Tappable too, though the change is never there: otherwise a reaction with two products would be a coin toss. */
+      reactants: { id: string; formula: string }[];
+      products: { id: string; formula: string; fate: Fate; color?: string }[];
+    };
 
 export type SpotSpec = {
   template: SpotKind;
@@ -29,7 +35,7 @@ export type SpotSpec = {
 };
 
 /** How the changed part reads once it is put right. */
-export type SpotFix = { value?: number; group?: number; text?: string };
+export type SpotFix = { value?: number; group?: number; text?: string; fate?: Fate };
 
 /** What was changed. Never sent to the student or the assistant before the exercise is over. */
 export type SpotPlant = {
@@ -58,11 +64,13 @@ export const spotSteps: Record<SpotKind, readonly string[]> = {
   chart: ["Every bar has to show the number the lecture gives."],
   groups: ["Every item has to sit in the group the lecture puts it in."],
   code: ["Every line has to read as it does in the lecture."],
+  reaction: ["Every product has to be the one the lecture gives, and go where the lecture says: up as a gas, down as a solid, or stay in the liquid."],
 };
 export const spotTask = (kind: SpotKind) =>
   kind === "chart" ? "One bar is not what the lecture shows. Tap it."
     : kind === "groups" ? "One item is in the wrong group. Tap it."
-      : "One token is not as in the lecture. Tap it.";
+      : kind === "code" ? "One token is not as in the lecture. Tap it."
+        : "One product is wrong, or ends up in the wrong place. Tap it.";
 
 const number = (v: number) => `${v < 0 ? "−" : ""}${Math.abs(v)}`;
 const round = (v: number) => Math.round(v * 10) / 10;
@@ -199,7 +207,51 @@ function buildCode(code: Code, level: Level, seed: number, avoid?: string): { sh
   };
 }
 
-// ───────────────────────── all three ─────────────────────────
+// ───────────────────────── reaction ─────────────────────────
+
+export const FATE_WORDS: Record<Fate, string> = { gas: "gas", precipitate: "solid", dissolved: "dissolved", water: "water" };
+const DOES: Record<Fate, string> = { gas: "leaves as a gas", precipitate: "settles out as a solid", dissolved: "stays dissolved", water: "stays as water" };
+const DOESNT: Record<Fate, string> = { gas: "leave as a gas", precipitate: "settle out as a solid", dissolved: "stay dissolved", water: "stay as water" };
+
+function buildReaction(reaction: Reaction, level: Level, seed: number, avoid?: string): { shown: SpotView; planted: SpotPlant } {
+  const r = rng(seed);
+  const reactants = reaction.reactants.map((formula, i) => ({ id: `r${i + 1}`, formula }));
+  const products = reaction.products.map((p, i) => ({ id: `p${i + 1}`, formula: p.formula, fate: p.fate, color: p.color }));
+  type Option = { i: number; fate?: Fate; formula?: string; loud: boolean };
+  const options: Option[] = [];
+  reaction.products.forEach((p, i) => {
+    // Water is the liquid itself, so only water can "stay as water"; and water staying dissolved would be no change.
+    const elsewhere = (["gas", "precipitate", "dissolved"] as Fate[]).filter((f) => f !== p.fate && !(p.fate === "water" && f === "dissolved"));
+    // Going the wrong way can be seen in the drawing; the wrong substance has to be known.
+    for (const fate of elsewhere) options.push({ i, fate, loud: true });
+    for (const formula of p.instead ?? []) options.push({ i, formula, loud: false });
+  });
+  if (!options.length) throw new Error("Nothing in the reaction can be changed.");
+  const wanted = options.filter((o) => (level === 1 ? o.loud : level === 3 ? !o.loud : true));
+  const pool = (wanted.length ? wanted : options).filter((o) => products[o.i].id !== avoid);
+  const pick = r.pick(pool.length ? pool : options);
+  const real = reaction.products[pick.i];
+  const target = products[pick.i];
+  const mixed = reaction.reactants.join(" + ");
+  const shown = products.map((p, i) => (i !== pick.i ? p : pick.fate ? { ...p, fate: pick.fate } : { ...p, formula: pick.formula! }));
+  const changed = shown[pick.i];
+  return {
+    shown: { form: "reaction", reactants, products: shown },
+    planted: {
+      id: target.id, slide: reaction.slide,
+      // After a first miss: the products, not what was mixed.
+      near: products.length > 2 ? products.map((p) => p.id) : [],
+      was: `${real.formula}: ${DOES[real.fate]}`,
+      shown: `${changed.formula}: ${DOES[changed.fate]}`,
+      says: pick.fate
+        ? `Slide ${reaction.slide}: ${real.formula} ${DOES[real.fate]}, it doesn't ${DOESNT[pick.fate]}.`
+        : `Slide ${reaction.slide}: ${mixed} gives ${real.formula} (${real.name}), not ${pick.formula}.`,
+      fix: pick.fate ? { fate: real.fate } : { text: real.formula },
+    },
+  };
+}
+
+// ───────────────────────── all of them ─────────────────────────
 
 /** Builds one exercise for a concept of one of these kinds. The same seed gives the same exercise. */
 export function buildSpot(concept: Concept, level: Level, seed: number, avoid?: string): { spec: SpotSpec; planted: SpotPlant } {
@@ -208,7 +260,8 @@ export function buildSpot(concept: Concept, level: Level, seed: number, avoid?: 
     kind === "chart" && concept.chart ? buildChart(concept.chart, level, seed, avoid)
       : kind === "groups" && concept.groups ? buildGroups(concept.groups, level, seed, avoid)
         : kind === "code" && concept.code ? buildCode(concept.code, level, seed, avoid)
-          : null;
+          : kind === "reaction" && concept.reaction ? buildReaction(concept.reaction, level, seed, avoid)
+            : null;
   if (!made || !isSpot(kind)) throw new Error(`Concept ${concept.id} has nothing to build a ${kind} exercise from.`);
   return { spec: { template: kind, level, seed, shown: made.shown }, planted: made.planted };
 }
@@ -217,12 +270,16 @@ export function buildSpot(concept: Concept, level: Level, seed: number, avoid?: 
 export function spotParts(view: SpotView): string[] {
   if (view.form === "chart") return view.bars.map((b) => b.id);
   if (view.form === "groups") return view.groups.flatMap((g) => g.items.map((i) => i.id));
+  if (view.form === "reaction") return [...view.reactants, ...view.products].map((p) => p.id);
   return view.lines.flatMap((line) => line.flatMap((p) => (p.id ? [p.id] : [])));
 }
 
 /** The exercise as the lecture has it, for showing once it is over. */
 export function spotSolution(view: SpotView, planted: Pick<SpotPlant, "id" | "fix">): SpotView {
   if (view.form === "chart") return { ...view, bars: view.bars.map((b) => (b.id === planted.id ? { ...b, value: planted.fix.value ?? b.value } : b)) };
+  if (view.form === "reaction") {
+    return { ...view, products: view.products.map((p) => (p.id === planted.id ? { ...p, fate: planted.fix.fate ?? p.fate, formula: planted.fix.text ?? p.formula } : p)) };
+  }
   if (view.form === "code") return { ...view, lines: view.lines.map((line) => line.map((p) => (p.id === planted.id ? { ...p, text: planted.fix.text ?? p.text } : p))) };
   const moved = view.groups.flatMap((g) => g.items).find((i) => i.id === planted.id);
   return {

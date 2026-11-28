@@ -8,7 +8,7 @@
 // --wipe first removes every account, learner, exercise, attempt, enrolment, log line and course.
 // The graph theory course is part of the code and comes back by itself, empty.
 import { randomUUID } from "node:crypto";
-import { createCourse, emailSignIn, joinCourse, newLearnerCode, publishCourse, saveCourse } from "@/core/accounts";
+import { createCourse, emailSignIn, joinCourse, newLearnerCode, publishCourse, saveCourse, type User } from "@/core/accounts";
 import { demoCourse, type Concept, type Course, type Statement } from "@/core/course";
 import { db } from "@/core/db";
 import { storeSlides } from "@/core/lecture";
@@ -22,24 +22,23 @@ const WIPE = args.includes("--wipe");
 const STUDENTS = flag("students", 130);
 const VISITORS = flag("visitors", 25);
 const PASSWORD = process.env.DEMO_PASSWORD ?? "";
-// Brings the demo courses already there up to date (their concepts, their opening lessons, and that anyone
-// may try them) and touches nothing else: no account, no practice.
-if (args.includes("--courses-only")) {
-  for (const source of demoCourses) {
-    const row = db().prepare("SELECT c.id, c.data FROM courses c JOIN users u ON u.id = c.owner WHERE u.email = 'lecturer@govrse.app' AND c.title = ?").get(source.title) as
-      { id: string; data: string } | undefined;
-    if (!row) {
-      console.log(`No course "${source.title}" to update.`);
-      continue;
-    }
-    db().prepare("UPDATE courses SET data = ? WHERE id = ?").run(JSON.stringify({ ...(JSON.parse(row.data) as Course), concepts: source.concepts, tryable: true }), row.id);
-    // The slide text too: answers to questions quote it, so it has to say what the exercises show.
-    storeSlides(row.id, source.file, source.pages);
-    console.log(`Updated ${source.title}.`);
-  }
-  process.exit(0);
-}
-if (PASSWORD.length < 8) {
+// --courses-only brings the demo courses already there up to date (their concepts, their opening lessons,
+// their slide text, and that anyone may try them). A demo course that isn't there yet is made, and some of
+// the students already there join it and practice. Nothing else is touched, and no password is needed.
+const COURSES_ONLY = args.includes("--courses-only");
+const missing = COURSES_ONLY ? demoCourses.filter((source) => {
+  const row = db().prepare("SELECT c.id, c.data FROM courses c JOIN users u ON u.id = c.owner WHERE u.email = 'lecturer@govrse.app' AND c.title = ?").get(source.title) as
+    { id: string; data: string } | undefined;
+  if (!row) return true;
+  db().prepare("UPDATE courses SET data = ? WHERE id = ?").run(JSON.stringify({ ...(JSON.parse(row.data) as Course), concepts: source.concepts, tryable: true }), row.id);
+  // The slide text too: answers to questions quote it, so it has to say what the exercises show.
+  storeSlides(row.id, source.file, source.pages);
+  console.log(`Updated ${source.title}.`);
+  return false;
+}) : [];
+if (COURSES_ONLY && !missing.length) process.exit(0);
+const LOG_BEFORE = (db().prepare("SELECT COALESCE(MAX(id), 0) AS n FROM steps").get() as { n: number }).n;
+if (!COURSES_ONLY && PASSWORD.length < 8) {
   console.error("Set DEMO_PASSWORD (at least 8 characters): the demo accounts sign in with it.");
   process.exit(1);
 }
@@ -70,17 +69,23 @@ if (WIPE) {
 // ───────────────────────── accounts and courses ─────────────────────────
 
 const account = (email: string, name: string, role: "student" | "lecturer") => emailSignIn("web", { email, password: PASSWORD, name, role });
-const lecturer = await account("lecturer@govrse.app", "Demo Lecturer", "lecturer");
-await account("lecturer2@govrse.app", "Second Lecturer", "lecturer"); // No course yet: shows the first-course steps.
-const demoStudent = await account("student@govrse.app", "Demo Student", "student");
-await account("student2@govrse.app", "New Student", "student"); // Nothing joined, nothing practiced.
+const existing = (email: string) => {
+  const u = db().prepare("SELECT * FROM users WHERE email = ?").get(email) as User | undefined;
+  if (!u) throw new Error(`${email} isn't there: run the full seed first.`);
+  return u;
+};
+const lecturer = COURSES_ONLY ? existing("lecturer@govrse.app") : await account("lecturer@govrse.app", "Demo Lecturer", "lecturer");
+if (!COURSES_ONLY) await account("lecturer2@govrse.app", "Second Lecturer", "lecturer"); // No course yet: shows the first-course steps.
+const demoStudent = COURSES_ONLY ? existing("student@govrse.app") : await account("student@govrse.app", "Demo Student", "student");
+if (!COURSES_ONLY) await account("student2@govrse.app", "New Student", "student"); // Nothing joined, nothing practiced.
 
 /** A course with a class in it. `share` is how much of the student body takes it; `hard` is per concept, 0 to about 0.4. */
 type Class = { id: string; title: string; code: string; concepts: Concept[]; voices: Record<string, string[]>; share: number; hard: Map<string, number> };
 // Not every course is equally popular.
-const SHARES = [0.3, 0.45, 0.2, 0.62];
+const SHARES = [0.3, 0.45, 0.2, 0.62, 0.28];
 const classes: Class[] = [];
 for (const [n, source] of demoCourses.entries()) {
+  if (COURSES_ONLY && !missing.includes(source)) continue;
   const made = await createCourse("web", lecturer.id, source.title);
   // Anyone may try these without the join code: they are the topics on the try-it page.
   await saveCourse("web", lecturer.id, made.courseId, { lecture: source.file, concepts: source.concepts, tryable: true });
@@ -129,12 +134,12 @@ function rightReason(c: Class, k: Concept, planted: unknown): string {
   const voices = c.voices[k.id];
   if (voices?.length) return casual(pick(voices));
   if (k.template === "statement") return firstSentence((planted as Statement).why);
-  if (k.template === "flow" || k.template === "chart" || k.template === "groups" || k.template === "code") return "That part is not what the slide has.";
+  if (k.template === "flow" || k.template === "chart" || k.template === "groups" || k.template === "code" || k.template === "reaction") return "That part is not what the slide has.";
   const t = templates[k.template];
   return t.steps[(planted as { step: number }).step] ?? t.steps[0];
 }
 
-const tapped = (k: Concept) => k.template === "statement" || k.template === "chart" || k.template === "groups" || k.template === "code";
+const tapped = (k: Concept) => k.template === "statement" || k.template === "chart" || k.template === "groups" || k.template === "code" || k.template === "reaction";
 
 /** Makes the learner's next exercise with the real code, then writes in how it went, at the given time. */
 async function practiceOnce(learner: string, c: Class, skill: number, at: number, leaveOpen: boolean) {
@@ -206,6 +211,30 @@ const user = d.prepare("INSERT INTO users (id, email, name, role, learner, creat
 const learnerRow = d.prepare("INSERT INTO learners (code, created_at) VALUES (?, ?)");
 const enrolled = d.prepare("UPDATE enrollments SET joined_at = ? WHERE learner = ? AND course_id = ?");
 const pad = (n: number) => String(n).padStart(3, "0");
+
+// A course added later gets its class from the students already there, joined over the last week or so.
+if (COURSES_ONLY) {
+  const students = db().prepare("SELECT learner FROM users WHERE email LIKE 's%@students.govrse.app'").all() as { learner: string }[];
+  for (const c of classes) {
+    for (const { learner } of students) {
+      if (rand() >= c.share) continue;
+      const since = between(2, 9);
+      await joinCourse("web", learner, c.code);
+      enrolled.run(NOW - since * DAY - between(0, 600) * MINUTE, learner, c.id);
+      if (rand() < 0.11) continue;
+      const skill = clamp(0.5 + ((rand() + rand() + rand()) / 3) * 0.45);
+      await practice(learner, c, skill, rand() < 0.55 ? between(1, 4) : rand() < 0.75 ? between(5, 8) : between(9, 12), since);
+    }
+    await joinCourse("web", demoStudent.learner, c.code);
+    enrolled.run(NOW - 4 * DAY, demoStudent.learner, c.id);
+    await practice(demoStudent.learner, c, 0.72, 3, 4, true);
+    const count = (sql: string) => (d.prepare(sql).get(c.id) as { n: number }).n;
+    console.log(`Added ${c.title} (${c.code}): ${count("SELECT COUNT(*) AS n FROM enrollments WHERE course_id = ?")} joined, ${count("SELECT COUNT(*) AS n FROM exercises WHERE course_id = ?")} exercises.`);
+  }
+  // Only this run's lines leave the log; what real people did stays.
+  d.prepare("DELETE FROM steps WHERE id > ?").run(LOG_BEFORE);
+  process.exit(0);
+}
 
 for (let i = 1; i <= STUDENTS; i++) {
   const code = newLearnerCode();

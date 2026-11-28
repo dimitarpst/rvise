@@ -151,7 +151,7 @@ export function listCourses(via: Via, learnerCode?: string) {
 }
 
 const KIND_OF = (template: Concept["template"]) =>
-  template === "statement" ? "Sentences" : template === "chart" ? "Bar chart" : template === "groups" ? "Groups" : template === "code" ? "Code" : "Diagram";
+  template === "statement" ? "Sentences" : template === "chart" ? "Bar chart" : template === "groups" ? "Groups" : template === "code" ? "Code" : template === "reaction" ? "Reaction" : "Diagram";
 
 /**
  * The topics on the try-it page: every published course anyone may practice without a code. For each, the
@@ -671,6 +671,11 @@ function sealedPart(r: ExerciseRow, x: ReturnType<typeof shape>): { keys: string
   if (x.kind === "spot" && x.spec.template === "chart") {
     const [label, value] = x.planted.was.split(": ");
     return { keys: [label], secret: [(value.match(/\d[\d.,]*/) ?? [""])[0].replace(/[.,]$/, "")].filter(Boolean), shows: "a bar chart" };
+  }
+  if (x.kind === "spot" && x.spec.template === "reaction") {
+    // The product as the lecture has it: every sentence about it is left out, and so is its name in an answer.
+    const formula = x.planted.was.split(": ")[0];
+    return { keys: [formula], secret: [formula], shows: "a reaction drawn in a flask: what was mixed, and each product where it ends up" };
   }
   if (x.kind === "spot" && x.spec.template === "groups") {
     const item = x.planted.was.match(/^"(.*?)"/)?.[1];

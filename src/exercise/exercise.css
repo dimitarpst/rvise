@@ -262,6 +262,41 @@
 .sx-code.sx-over .sx-tok:hover { background: none; }
 .sx-code.sx-over .sx-tok.sx-part-fixed:hover { background: var(--sx-ok); }
 
+/* A reaction in a flask: what was mixed on top, each product where it ends up. */
+.sx-flask { margin: 0; display: grid; gap: 6px; }
+.sx-flask-mixed { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; }
+.sx-flask-mix { display: inline-flex; align-items: center; gap: 6px; }
+.sx-flask-plus { color: var(--sx-muted); font-weight: 700; font-size: 18px; }
+.sx-reagent { display: inline-block; min-width: 56px; text-align: center; font-size: 16px; }
+.sx-flask svg { display: block; width: 100%; max-width: 420px; height: auto; margin: 0 auto; overflow: visible; }
+.sx-flask-glass { fill: none; stroke: var(--sx-ink); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.sx-flask-liquid { fill: color-mix(in srgb, var(--sx-select) 14%, transparent); }
+.sx-flask-hit { fill: transparent; }
+.sx-flask-part:not([aria-disabled="true"]) { cursor: pointer; }
+.sx-flask-part:not([aria-disabled="true"]):hover .sx-flask-hit { fill: color-mix(in srgb, var(--sx-ink) 7%, transparent); }
+.sx-flask-label rect { fill: var(--sx-card); stroke: var(--sx-line); stroke-width: 1.5; transition: fill 0.2s, stroke 0.15s; }
+.sx-flask-label text { fill: var(--sx-ink); font-size: 15px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.sx-flask-label .sx-flask-fate { fill: var(--sx-muted); font-size: 10px; font-weight: 600; }
+.sx-flask-part:not([aria-disabled="true"]):hover .sx-flask-label rect { stroke: var(--sx-ink); }
+.sx-flask-part.sx-part-look .sx-flask-label rect { stroke: var(--sx-warn); stroke-dasharray: 5 4; }
+.sx-flask-part.sx-part-tried { opacity: 0.4; }
+.sx-flask-part.sx-part-fixed .sx-flask-label rect { fill: var(--sx-ok); stroke: var(--sx-ok); }
+.sx-flask-part.sx-part-fixed .sx-flask-label text { fill: var(--sx-on-ink); }
+.sx-bubble { fill: none; stroke: var(--sx-ink); stroke-width: 1.4; opacity: 0; animation: sx-bubble-up 2.6s ease-in infinite; }
+.sx-speck { fill: var(--sx-muted); opacity: 0.6; animation: sx-speck-drift 3.2s ease-in-out infinite alternate; }
+.sx-grain { fill: var(--sx-muted); stroke: color-mix(in srgb, var(--sx-ink) 35%, transparent); stroke-width: 0.6; animation: sx-grain-fall 1.4s cubic-bezier(0.3, 0.6, 0.4, 1) both; }
+@keyframes sx-bubble-up {
+  0% { transform: translateY(0); opacity: 0; }
+  12% { opacity: 0.85; }
+  100% { transform: translateY(-150px); opacity: 0; }
+}
+@keyframes sx-speck-drift { from { transform: translate(-3px, 2px); } to { transform: translate(3px, -2px); } }
+@keyframes sx-grain-fall { from { transform: translateY(-80px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .sx-bubble, .sx-speck, .sx-grain { animation: none; }
+  .sx-bubble { opacity: 0.7; transform: translateY(-60px); }
+}
+
 /* An exercise from the student's own material. */
 .sx-tag { margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--sx-warn) 22%, transparent); color: var(--sx-ink); letter-spacing: 0.02em; text-transform: none; white-space: nowrap; }
 
