@@ -30,8 +30,7 @@ export const MAX_FLOW_STEPS = 6;
 export const MAX_STEP_LABEL = 18;
 
 export const flowSteps = ["Every arrow goes from a step to the step that follows it in the lecture."] as const;
-export const flowTask = (concept: Concept) =>
-  `This should show ${concept.title.toLowerCase()} as the lecture has it. Exactly one arrow is wrong. Remove it and draw the right one.`;
+export const flowTask = (_concept: Concept) => "One arrow is not as the lecture has it. Remove it and draw the right one.";
 
 const id = (i: number) => `n${i + 1}`;
 const key = (a: string, b: string) => `${a}>${b}`;

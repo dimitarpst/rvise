@@ -33,5 +33,5 @@ export function buildStatements(concept: Concept, level: Level, seed: number, av
   return { spec: { template: "statement", level, seed, shown }, planted };
 }
 
-export const statementTask = (concept: Concept, count: number) =>
-  `${count} sentences about ${concept.title.toLowerCase()}. Exactly one is not what the lecture says. Find it.`;
+// The concept's title is shown above the task, so the task doesn't repeat it.
+export const statementTask = (_concept: Concept, count: number) => `One of these ${count} sentences is not what the lecture says. Which one?`;
