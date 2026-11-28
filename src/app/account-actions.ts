@@ -3,9 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { currentUser, signIn, signOut } from "@/auth";
-import { createCourse, joinCourse, newCodeForCourse, publishCourse, saveCourse, setRole, type Role } from "@/core/accounts";
+import { createCourse, joinCourse, newCodeForCourse, publishCourse, setRole, type Role } from "@/core/accounts";
 import { Refused } from "@/core/base";
-import type { Concept } from "@/core/course";
+import { proposeConcepts, removeConcept, removeLecture, removeStatement } from "@/core/lecture";
 import type { Result } from "./actions";
 
 async function guard<T>(run: () => Promise<T> | T): Promise<Result<T>> {
@@ -70,9 +70,32 @@ export async function newCodeAction(courseId: string) {
   });
 }
 
-export async function saveConceptsAction(courseId: string, concepts: Concept[]) {
+/** Asks the model for the concepts of an uploaded file. Takes up to a minute or two. */
+export async function proposeAction(courseId: string, file: string) {
   return guard(async () => {
-    await saveCourse("web", (await me()).id, courseId, { concepts });
+    const out = await proposeConcepts("web", (await me()).id, courseId, file);
+    revalidatePath(`/teach/${courseId}`);
+    return out;
+  });
+}
+
+export async function removeLectureAction(courseId: string, file: string) {
+  return guard(async () => {
+    await removeLecture("web", (await me()).id, courseId, file);
+    revalidatePath(`/teach/${courseId}`);
+  });
+}
+
+export async function removeConceptAction(courseId: string, conceptId: string) {
+  return guard(async () => {
+    await removeConcept("web", (await me()).id, courseId, conceptId);
+    revalidatePath(`/teach/${courseId}`);
+  });
+}
+
+export async function removeStatementAction(courseId: string, conceptId: string, statementId: string) {
+  return guard(async () => {
+    await removeStatement("web", (await me()).id, courseId, conceptId, statementId);
     revalidatePath(`/teach/${courseId}`);
   });
 }

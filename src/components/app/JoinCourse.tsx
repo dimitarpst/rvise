@@ -25,7 +25,7 @@ export function JoinCourse({ length }: { length: number }) {
       pattern={REGEXP_ONLY_DIGITS_AND_CHARS} aria-label="Course code" containerClassName="justify-start">
       <InputOTPGroup>
         {Array.from({ length }, (_, i) => (
-          <InputOTPSlot key={i} index={i} className="size-11 bg-background font-mono text-lg uppercase" />
+          <InputOTPSlot key={i} index={i} className="size-11 border-foreground/25 bg-card font-mono text-lg uppercase" />
         ))}
       </InputOTPGroup>
     </InputOTP>

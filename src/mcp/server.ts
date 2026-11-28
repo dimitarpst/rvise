@@ -4,21 +4,30 @@ import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@model
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { app } from "@/config/app";
+import { joinCourse, JOIN_CODE_LENGTH } from "@/core/accounts";
 import { GraphSchema } from "@/core/graph";
+import { searchLecture } from "@/core/lecture";
 import {
-  classOverview, exerciseContext, getProgress, listCourses, loadExercise, nextExercise, Refused, startPractice, submitFix, submitReflection, type Via,
+  classOverview, defaultCourse, exerciseContext, getProgress, listCourses, loadExercise, nextExercise, Refused, startPractice, submitFix, submitReflection, type Via,
 } from "@/core/service";
 
 const PANEL_URI = `ui://${app.mcpServerName}/exercise.html`;
 
-const INSTRUCTIONS = `${app.displayName} is a study tool: the student learns a lecture by repairing diagrams that each contain exactly one planted mistake.
+const INSTRUCTIONS = `${app.displayName} is a study tool: the student learns a lecture by finding and repairing the one planted mistake in an exercise built from it. An exercise is either a diagram to repair, or a few sentences of which one isn't what the lecture says.
+
+Who the student is:
+- A student with an account tells you their code ("My ${app.displayName} code is abcd-efgh-jkmn"). Pass it as learnerCode on every call: their progress and their courses are then the same here and on the website.
+- Without a code, the first next_exercise makes an anonymous learner and returns a code. Pass that same learnerCode on every later call in this conversation. An anonymous learner can only use the open demo course.
+- To get into a lecturer's course, the student gives the ${JOIN_CODE_LENGTH}-character course code: call join_course.
 
 How a round goes:
-1. next_exercise opens the exercise as an interactive panel in the chat. The first call needs no learner code: it returns one. Pass that same learnerCode on every later call in this conversation.
-2. The student fixes the diagram by hand in the panel and submits it there. You can't see the diagram and you can't submit for them, on purpose.
-3. If the fix is wrong, the panel shows which step of the reasoning broke and a hint. If the student asks you anything about the exercise, call exercise_context first and answer from what it returns: the concept, the part of the lecture, and what they have tried. You answer, in your own words. Don't solve it for them and don't guess where the mistake is.
-4. When the diagram is fixed, the student writes one sentence on why it was wrong, in the panel or to you (then call submit_reflection with their own words, unchanged). It is never refused; pass on the feedback it returns.
+1. next_exercise opens the exercise as an interactive panel in the chat.
+2. The student works in the panel and submits there. You can't see the exercise and you can't submit for them, on purpose.
+3. If the answer is wrong, the panel shows what didn't hold and a hint. If the student asks you anything about the exercise, call exercise_context first and answer from what it returns: the concept, the part of the lecture (with the slide text, when the lecture was uploaded), and what they have tried. Name the slide number for what you take from a slide. You answer, in your own words. Don't solve it for them and don't guess where the mistake is.
+4. When it is solved, the student writes one sentence on why it was wrong, in the panel or to you (then call submit_reflection with their own words, unchanged). It is never refused; pass on the feedback it returns.
 5. When the student asks for the next one, in the chat or with the panel's button, call next_exercise again with their learnerCode. It opens a new panel, with an exercise picked from what the student just got wrong.
+
+For a question about the lecture that isn't about the current exercise, call search_lecture and answer only from the slides it returns, naming the slide number.
 
 Keep your own messages short while the panel is open: the work happens in the panel. get_progress shows how the student is doing. class_overview is the lecturer's view: class totals only, no individuals.`;
 
@@ -62,9 +71,27 @@ export function server(): McpServer {
 
   mcp.registerTool("list_courses", {
     title: "Courses",
-    description: "The courses that can be practised, each with its concepts and where the lecture covers them.",
+    description: "The courses this learner can practise, each with its concepts and where the lecture covers them: the open demo course, plus the courses they joined with a course code.",
+    inputSchema: z.object({ learnerCode: LEARNER.optional() }),
     annotations: READ_ONLY,
-  }, () => answer(async () => ({ courses: await listCourses(via) })));
+  }, ({ learnerCode }) => answer(async () => ({ courses: await listCourses(via, learnerCode) })));
+
+  mcp.registerTool("join_course", {
+    title: "Join a course",
+    description: `Joins the student to a lecturer's course with the ${JOIN_CODE_LENGTH}-character code the lecturer showed (letters and digits, like 4BV83X). Returns the course; then call next_exercise with its courseId. Without a learnerCode it makes a new anonymous learner and returns the code.`,
+    inputSchema: z.object({ code: z.string().min(4).max(20).describe("The course code, as the student typed it."), learnerCode: LEARNER.optional() }),
+    annotations: WRITES,
+  }, ({ code, learnerCode }) => answer(async () => {
+    const learner = learnerCode ?? (await startPractice(via, defaultCourse())).learnerCode;
+    return { learnerCode: learner, course: await joinCourse(via, learner, code) };
+  }));
+
+  mcp.registerTool("search_lecture", {
+    title: "Search the lecture",
+    description: "Finds the slides of the course's uploaded lecture that talk about something, best match first, with the slide text and number. Use it for a question about the lecture that isn't about the current exercise, and answer only from what it returns. For a question about the exercise itself use exercise_context instead.",
+    inputSchema: z.object({ courseId: COURSE, learnerCode: LEARNER, query: z.string().min(2).max(200).describe("What to look for, in a few words.") }),
+    annotations: READ_ONLY,
+  }, ({ courseId, learnerCode, query }) => answer(() => searchLecture(via, learnerCode, courseId, query)));
 
   mcp.registerTool("start_practice", {
     title: "Start or resume practice",
@@ -75,25 +102,24 @@ export function server(): McpServer {
 
   registerAppTool(mcp, "next_exercise", {
     title: "Next exercise",
-    description: "Opens the student's next exercise as an interactive panel: a diagram from the lecture with exactly one planted mistake, which the student repairs by hand. Chosen from their progress: first what they just got wrong, then their weakest concept, harder each time. If the last exercise isn't finished (unsolved, or no reflection yet) it reopens that one. Returns the task and the learner code, never the diagram or the mistake.",
+    description: "Opens the student's next exercise as an interactive panel. It has exactly one planted mistake: a diagram from the lecture that the student repairs by hand, or a few sentences of which one isn't what the lecture says. Chosen from their progress: first what they just got wrong, then their weakest concept, harder each time. If the last exercise isn't finished (unsolved, or no reflection yet) it reopens that one. Returns the task and the learner code, never the exercise's content or the mistake.",
     inputSchema: z.object({
-      courseId: COURSE.optional().describe("Course id from list_courses. Leave out for the demo course."),
+      courseId: COURSE.optional().describe("Course id from list_courses or join_course. Leave out to continue the course the student practised last."),
       learnerCode: LEARNER.optional().describe("The learner code from an earlier call in this conversation. Leave out on the first call to get one."),
       conceptId: z.string().max(40).optional().describe("Only if the student asks for a particular concept."),
     }),
     annotations: WRITES,
     _meta: { ui: { resourceUri: PANEL_URI } },
   }, ({ courseId, learnerCode, conceptId }) => answer(async () => {
-    const course = courseId ?? (await listCourses(via))[0].courseId;
-    const code = learnerCode ?? (await startPractice(via, course)).learnerCode;
-    return nextExercise(via, code, course, conceptId);
+    const code = learnerCode ?? (await startPractice(via, defaultCourse())).learnerCode;
+    return nextExercise(via, code, courseId ?? defaultCourse(code), conceptId);
   }));
 
   // The next two are for the panel only. The assistant can't see the diagram or submit a fix,
   // so the student has to do the repair themselves.
   registerAppTool(mcp, "load_exercise", {
     title: "Load the diagram",
-    description: "The diagram of an exercise, for the exercise panel.",
+    description: "The content of an exercise, for the exercise panel.",
     inputSchema: z.object({ exerciseId: EXERCISE }),
     annotations: READ_ONLY,
     _meta: { ui: { resourceUri: PANEL_URI, visibility: ["app"] } },
@@ -116,7 +142,7 @@ export function server(): McpServer {
 
   mcp.registerTool("exercise_context", {
     title: "Context for answering the student",
-    description: "Call this before you answer any question the student asks about their exercise. Returns the concept, where the lecture covers it, the reasoning steps, and every attempt so far with the step that broke and the wrong idea it suggests. You then answer the student yourself, from this. Until the exercise is solved it does not include where the mistake is, and you must not guess it.",
+    description: "Call this before you answer any question the student asks about their exercise. Returns the concept, where the lecture covers it (with the slide text, when the lecture was uploaded), the reasoning steps, and every attempt so far with the step that broke and the wrong idea it suggests. You then answer the student yourself, from this. Until the exercise is solved it does not include where the mistake is, and you must not guess it.",
     inputSchema: z.object({ exerciseId: EXERCISE, learnerCode: LEARNER }),
     annotations: READ_ONLY,
   }, ({ exerciseId, learnerCode }) => answer(() => exerciseContext(via, exerciseId, learnerCode)));
@@ -130,10 +156,10 @@ export function server(): McpServer {
 
   mcp.registerTool("class_overview", {
     title: "Class overview (lecturer)",
-    description: "The lecturer's view of a course: for each concept, how many students tried it, the first-try rate, and which wrong ideas showed up and for how many students. Class totals only; no learner can be identified.",
-    inputSchema: z.object({ courseId: COURSE }),
+    description: "The lecturer's view of a course: for each concept, how many students tried it, the first-try rate, how many fixed it but couldn't say why, and which wrong ideas showed up and for how many students. Class totals only; no learner can be identified. The open demo course shows this to anyone; any other course only to its lecturer, who passes their own code as learnerCode.",
+    inputSchema: z.object({ courseId: COURSE, learnerCode: LEARNER.optional().describe("The lecturer's own code, for a course that isn't the open demo course.") }),
     annotations: READ_ONLY,
-  }, ({ courseId }) => answer(() => classOverview(via, courseId)));
+  }, ({ courseId, learnerCode }) => answer(() => classOverview(via, courseId, learnerCode)));
 
   registerAppResource(mcp, "Exercise panel", PANEL_URI, { mimeType: RESOURCE_MIME_TYPE, description: "The interactive diagram a student repairs." },
     async () => ({ contents: [{ uri: PANEL_URI, mimeType: RESOURCE_MIME_TYPE, text: panel(), _meta: { ui: { prefersBorder: true } } }] }));

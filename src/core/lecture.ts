@@ -41,8 +41,8 @@ export function storeSlides(courseId: string, file: string, pages: string[]) {
 }
 
 export const lectureFiles = (courseId: string) =>
-  db().prepare("SELECT file, COUNT(*) AS slides, SUM(LENGTH(text)) AS characters FROM slides WHERE course_id = ? GROUP BY file ORDER BY MIN(rowid)").all(courseId) as
-    { file: string; slides: number; characters: number }[];
+  (db().prepare("SELECT file, COUNT(*) AS slides, SUM(LENGTH(text)) AS characters FROM slides WHERE course_id = ? GROUP BY file ORDER BY MIN(rowid)").all(courseId) as
+    { file: string; slides: number; characters: number }[]).map((r) => ({ ...r }));
 
 /** A lecturer adds a lecture file to their course. */
 export function addLecture(via: Via, userId: string, courseId: string, fileName: string, pages: string[]) {
@@ -225,5 +225,28 @@ export function proposeConcepts(via: Via, userId: string, courseId: string, file
     if (!concepts.length) throw new Refused("Nothing usable could be read from that lecture. Try again, or try another file.");
     await saveCourse(via, userId, courseId, { concepts: [...kept, ...concepts] });
     return { added: concepts.map((k) => ({ title: k.title, source: k.source, kind: k.template === "statement" ? "sentences" : "diagram" })), dropped };
+  });
+}
+
+// ───────────────────────── the lecturer's review ─────────────────────────
+
+/** The lecturer takes out a concept they don't want practised. */
+export function removeConcept(via: Via, userId: string, courseId: string, conceptId: string) {
+  return step(via, "remove_concept", { input: { courseId, conceptId } }, async () => {
+    const owned = courseForOwner(userId, courseId);
+    await saveCourse(via, userId, courseId, { concepts: owned.course.concepts.filter((k) => k.id !== conceptId) });
+  });
+}
+
+/** The lecturer takes out one sentence they don't agree with. A concept keeps a minimum number of them. */
+export function removeStatement(via: Via, userId: string, courseId: string, conceptId: string, statementId: string) {
+  return step(via, "remove_statement", { input: { courseId, conceptId, statementId } }, async () => {
+    const owned = courseForOwner(userId, courseId);
+    const k = owned.course.concepts.find((x) => x.id === conceptId);
+    if (!k?.statements?.some((x) => x.id === statementId)) throw new Refused("That sentence isn't in the course.");
+    if (k.statements.length <= MIN_STATEMENTS) throw new Refused(`A concept needs at least ${MIN_STATEMENTS} sentences. Remove the whole concept instead.`);
+    await saveCourse(via, userId, courseId, {
+      concepts: owned.course.concepts.map((x) => (x.id === conceptId ? { ...x, statements: x.statements!.filter((y) => y.id !== statementId) } : x)),
+    });
   });
 }

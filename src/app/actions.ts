@@ -1,7 +1,7 @@
 "use server";
 
 import type { Graph } from "@/core/graph";
-import { explain, listCourses, loadExercise, nextExercise, Refused, startPractice, submitFix, submitReflection } from "@/core/service";
+import { defaultCourse, explain, loadExercise, nextExercise, Refused, startPractice, submitFix, submitReflection } from "@/core/service";
 
 // The website's doors into the same functions the MCP tools call.
 
@@ -20,19 +20,18 @@ async function guard<T>(run: () => Promise<T> | T): Promise<Result<T>> {
 /** Opens the learner's next exercise, making a new anonymous learner when there is no code yet. A concept can be asked for by id. */
 export async function openExercise(learnerCode: string | null, conceptId?: string, courseId?: string) {
   return guard(async () => {
-    const course = courseId ?? (await listCourses("web"))[0].courseId;
     let code = learnerCode;
     if (code) {
       try {
-        await startPractice("web", course, code);
+        await startPractice("web", defaultCourse(), code);
       } catch (e) {
         // A code this server has never seen (a wiped database, say) just starts a new learner.
         if (!(e instanceof Refused)) throw e;
         code = null;
       }
     }
-    code ??= (await startPractice("web", course)).learnerCode;
-    return nextExercise("web", code, course, conceptId);
+    code ??= (await startPractice("web", defaultCourse())).learnerCode;
+    return nextExercise("web", code, courseId ?? defaultCourse(code), conceptId);
   });
 }
 

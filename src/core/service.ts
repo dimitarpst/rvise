@@ -92,6 +92,15 @@ export function listCourses(via: Via, learnerCode?: string) {
   });
 }
 
+/** The course a learner most likely means when they name none: the one they practised last, else the last one they joined, else the open one. */
+export function defaultCourse(learnerCode?: string): string {
+  const open = (db().prepare("SELECT id FROM courses WHERE owner IS NULL ORDER BY rowid LIMIT 1").get() as { id: string }).id;
+  if (!learnerCode) return open;
+  const last = db().prepare("SELECT course_id FROM exercises WHERE learner = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(learnerCode) as { course_id: string } | undefined;
+  if (last && allowed(learnerCode, last.course_id)) return last.course_id;
+  return enrolledCourseIds(learnerCode).filter((id) => allowed(learnerCode, id)).at(-1) ?? open;
+}
+
 /** Starts or resumes practice. Without a code it makes a new learner with no account, who can only use the open course. */
 export function startPractice(via: Via, courseId: string, learnerCode?: string) {
   return step(via, "start_practice", { learner: learnerCode, input: { courseId } }, () => {
@@ -398,9 +407,11 @@ export function explain(via: Via, exerciseId: string, learnerCode: string, quest
     const tries = db().prepare("SELECT correct, step, misconception, planted_fixed FROM attempts WHERE exercise_id = ? ORDER BY id").all(exerciseId) as
       { correct: number; step: number | null; misconception: string | null; planted_fixed: number }[];
     const solved = r.status === "solved";
+    // In a statement exercise the slide text is the answer, so the model doesn't get it until the exercise is solved.
+    const sealed = x.kind === "statement" && !solved;
     const answer = await coach.explain({
-      concept: k, lecture: c.lecture, task: x.task, steps: x.steps, question: question.trim().slice(0, 600), solved,
-      slides: excerpts(c.id, k),
+      concept: sealed ? { ...k, summary: "" } : k, lecture: c.lecture, task: x.task, steps: x.steps, question: question.trim().slice(0, 600), solved,
+      slides: sealed ? [] : excerpts(c.id, k),
       attempts: tries.map((a) => ({
         correct: !!a.correct,
         brokenStep: a.step === null ? null : x.steps[a.step],
@@ -428,14 +439,16 @@ export function exerciseContext(via: Via, exerciseId: string, learnerCode: strin
     const tries = db().prepare("SELECT correct, step, misconception, planted_fixed FROM attempts WHERE exercise_id = ? ORDER BY id").all(exerciseId) as
       { correct: number; step: number | null; misconception: string | null; planted_fixed: number }[];
     const solved = r.status === "solved";
+    // In a statement exercise the slide text is the answer, so the assistant doesn't get it until the exercise is solved.
+    const sealed = x.kind === "statement" && !solved;
     return {
       exerciseId,
       status: r.status,
       kind: x.kind,
       level: x.spec.level,
-      concept: { title: k.title, summary: k.summary, source: `${c.lecture}, ${k.source}` },
+      concept: { title: k.title, summary: sealed ? null : k.summary, source: `${c.lecture}, ${k.source}` },
       /** The text of the slides this concept is on, when the lecture was uploaded. Name the slide number when you use it. */
-      lectureSlides: excerpts(c.id, k),
+      lectureSlides: sealed ? [] : excerpts(c.id, k),
       task: x.task,
       reasoningSteps: x.steps,
       attempts: tries.map((a, i) => ({
@@ -447,7 +460,9 @@ export function exerciseContext(via: Via, exerciseId: string, learnerCode: strin
       })),
       plantedMistake: solved ? x.plantedAt : null,
       reflection: r.reflection,
-      howToAnswer: solved
+      howToAnswer: sealed
+        ? "The student has to find the one sentence that isn't what the lecture says. Checking the sentences against the lecture is the exercise, so you are given neither the slide text nor the answer until it is solved. Send the student to the slides named in the source. Don't say which sentence is false, and don't settle it from your own knowledge of the subject either."
+        : solved
         ? "The exercise is solved, so you may discuss the mistake openly. Stay with this concept and this part of the lecture."
         : "Answer in the context of this exercise: say which step of the reasoning to check and how, and point to the part of the lecture. You have not been told where the mistake is, so don't guess a vertex, edge, value or sentence, and don't give the answer even if asked. Keep it short; the student is working in the panel.",
     };

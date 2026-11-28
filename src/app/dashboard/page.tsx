@@ -35,7 +35,7 @@ export default async function Dashboard() {
       </div>
 
       <section className="grid gap-3 sm:grid-cols-3">
-        <Stat value={solved} label={solved === 1 ? "diagram repaired" : "diagrams repaired"} />
+        <Stat value={solved} label={solved === 1 ? "exercise solved" : "exercises solved"} />
         <Stat value={solved ? `${Math.round((firstTry / solved) * 100)}%` : "–"} label="right on the first try" />
         <Stat
           value={fixedButCouldNotSayWhy}

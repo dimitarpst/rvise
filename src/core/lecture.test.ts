@@ -183,16 +183,18 @@ describe("statement exercises", () => {
     expect(wrong.hint).not.toContain(planted.wrong);
     expect((await loadExercise("web", ex.exerciseId)).tried).toEqual([innocent.id]);
 
-    // Before it is solved, the assistant gets the slides but not the answer.
+    // Before it is solved, the assistant gets neither the answer nor the slide text, which would be the answer.
     const before = await exerciseContext("web", ex.exerciseId, student.learner);
-    expect(before.plantedMistake).toBeNull();
-    expect(before.lectureSlides.map((s) => s.slide)).toEqual([2, 3]);
+    expect(before).toMatchObject({ plantedMistake: null, lectureSlides: [], concept: { summary: null } });
     expect(JSON.stringify(before)).not.toContain(planted.wrong);
+    expect(JSON.stringify(before)).not.toContain(planted.right);
 
     const right = await submitFix("web", ex.exerciseId, student.learner, { pick: planted.id });
     if (!right.correct) throw new Error("expected the right pick");
     expect(right.whatWasWrong).toContain(planted.right);
-    expect((await exerciseContext("web", ex.exerciseId, student.learner)).plantedMistake).toContain(planted.right);
+    const after = await exerciseContext("web", ex.exerciseId, student.learner);
+    expect(after.plantedMistake).toContain(planted.right);
+    expect(after.lectureSlides.map((s) => s.slide)).toEqual([2, 3]);
 
     const done = await submitReflection("web", ex.exerciseId, student.learner, "It should say n log n, because merging halves takes linear time per level.");
     expect(done.clearReason).toBe(true);
