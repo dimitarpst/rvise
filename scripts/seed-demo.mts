@@ -33,6 +33,8 @@ if (args.includes("--courses-only")) {
       continue;
     }
     db().prepare("UPDATE courses SET data = ? WHERE id = ?").run(JSON.stringify({ ...(JSON.parse(row.data) as Course), concepts: source.concepts, tryable: true }), row.id);
+    // The slide text too: answers to questions quote it, so it has to say what the exercises show.
+    storeSlides(row.id, source.file, source.pages);
     console.log(`Updated ${source.title}.`);
   }
   process.exit(0);
