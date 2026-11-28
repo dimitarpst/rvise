@@ -90,7 +90,6 @@
 .sx-note label { font-weight: 600; margin-top: 4px; }
 .sx textarea, .sx input { width: 100%; font: inherit; color: var(--sx-ink); background: var(--sx-card); border: 1px solid var(--sx-line); border-radius: 12px; padding: 9px 12px; resize: vertical; }
 .sx textarea:focus-visible, .sx input:focus-visible, .sx button:focus-visible { outline: 2px solid var(--sx-ink); outline-offset: 2px; }
-.sx-back { font-size: 14px; font-weight: 600; color: var(--sx-accent); }
 .sx-quote { font-style: italic; color: var(--sx-muted); }
 .sx-quote::before { content: "“"; } .sx-quote::after { content: "”"; }
 

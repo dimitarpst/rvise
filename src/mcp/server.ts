@@ -17,7 +17,7 @@ How a round goes:
 1. next_exercise opens the exercise as an interactive panel in the chat. The first call needs no learner code: it returns one. Pass that same learnerCode on every later call in this conversation.
 2. The student fixes the diagram by hand in the panel and submits it there. You can't see the diagram and you can't submit for them, on purpose.
 3. If the fix is wrong, the panel shows which step of the reasoning broke and a hint. If the student asks you anything about the exercise, call exercise_context first and answer from what it returns: the concept, the part of the lecture, and what they have tried. You answer, in your own words. Don't solve it for them and don't guess where the mistake is.
-4. When the diagram is fixed, the student writes one sentence on why it was wrong, in the panel or to you (then call submit_reflection with their own words, unchanged). A sentence with no reason in it comes back with a question for the student; pass that question on.
+4. When the diagram is fixed, the student writes one sentence on why it was wrong, in the panel or to you (then call submit_reflection with their own words, unchanged). It is never refused; pass on the feedback it returns.
 5. When the student asks for the next one, in the chat or with the panel's button, call next_exercise again with their learnerCode. It opens a new panel, with an exercise picked from what the student just got wrong.
 
 Keep your own messages short while the panel is open: the work happens in the panel. get_progress shows how the student is doing. class_overview is the lecturer's view: class totals only, no individuals.`;
@@ -109,7 +109,7 @@ export function server(): McpServer {
 
   mcp.registerTool("submit_reflection", {
     title: "Submit the reflection",
-    description: "Stores the student's one-sentence reflection on a solved exercise (why was the diagram wrong?). If the sentence gives a reason it returns accepted: true with feedback, their progress and what comes next. If it gives no reason (accepted: false) it returns a question to pass on to the student, who then tries again. Pass the student's own words unchanged; never write or improve the reflection for them.",
+    description: "Stores the student's one-sentence reflection on a solved exercise (why was the diagram wrong?). It is always stored, and returns feedback, their progress and what comes next. clearReason is false when the student fixed the diagram but the sentence gave no clear reason; the same idea then comes back once more. Pass the student's own words unchanged; never write or improve the reflection for them.",
     inputSchema: z.object({ exerciseId: EXERCISE, learnerCode: LEARNER, text: z.string().min(1).max(600).describe("The student's sentence, in their words.") }),
     annotations: WRITES,
   }, ({ exerciseId, learnerCode, text }) => answer(() => submitReflection(via, exerciseId, learnerCode, text)));

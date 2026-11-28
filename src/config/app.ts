@@ -10,6 +10,9 @@ export const app = {
   url: process.env.APP_URL ?? "https://sic.govrse.app",
 } as const;
 
+// Level 1 has no loops or parallel edges. A new learner starts here; set it to 1 for a gentler start.
+export const practice = { startLevel: 2 } as const;
+
 // Model used for hints, explanations and reflection feedback. Change it with BEDROCK_MODEL.
 export const ai = {
   region: process.env.AWS_DEFAULT_REGION ?? "eu-central-1",

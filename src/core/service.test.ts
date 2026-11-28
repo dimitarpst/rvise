@@ -29,16 +29,11 @@ describe("the learning loop", () => {
     const held = await nextExercise("web", learnerCode, COURSE);
     expect(held.exerciseId).toBe(ex.exerciseId);
     expect(held.needsReflection).toBe(true);
-    await expect(submitReflection("web", ex.exerciseId, learnerCode, "idk")).rejects.toThrow();
-
-    // A sentence with no reason in it comes back, and nothing is stored.
-    const vague = await submitReflection("web", ex.exerciseId, learnerCode, "The diagram was wrong because the label was wrong.");
-    expect(vague.accepted).toBe(false);
-    expect((await nextExercise("web", learnerCode, COURSE)).needsReflection).toBe(true);
+    await expect(submitReflection("web", ex.exerciseId, learnerCode, "   ")).rejects.toThrow();
 
     const done = await submitReflection("web", ex.exerciseId, learnerCode, REFLECTION);
-    if (!done.accepted) throw new Error("expected the reflection to be accepted");
-    expect(done.progress.concepts.find((c) => c.conceptId === "degree")).toMatchObject({ solved: 1, firstTry: 1, level: 2 });
+    expect(done.clearReason).toBe(true);
+    expect(done.progress.concepts.find((c) => c.conceptId === "degree")).toMatchObject({ solved: 1, firstTry: 1, fixedButCouldNotSayWhy: 0, level: 3 });
     const next = await nextExercise("web", learnerCode, COURSE);
     expect(next.exerciseId).not.toBe(ex.exerciseId);
     expect(next.concept.conceptId).not.toBe("degree");
@@ -70,7 +65,6 @@ describe("the learning loop", () => {
 
     await submitFix("web", ex.exerciseId, learnerCode, solution(specOf(ex.exerciseId)));
     const after = await submitReflection("web", ex.exerciseId, learnerCode, REFLECTION);
-    if (!after.accepted) throw new Error("expected the reflection to be accepted");
     expect(after.next.conceptId).toBe("degree");
 
     ex = await nextExercise("web", learnerCode, COURSE);
@@ -99,14 +93,30 @@ describe("the learning loop", () => {
 });
 
 describe("the reflection check", () => {
-  it("sends back a sentence with no reason, and takes the third try whatever it says", async () => {
+  it("never refuses a reflection, but records one with no reason and brings the idea back once", async () => {
     const { learnerCode } = await startPractice("web", COURSE);
     const ex = await nextExercise("web", learnerCode, COURSE, "degree");
     await submitFix("web", ex.exerciseId, learnerCode, solution(specOf(ex.exerciseId)));
     const empty = "It was just wrong, the label was wrong.";
-    expect((await submitReflection("web", ex.exerciseId, learnerCode, empty)).accepted).toBe(false);
-    expect((await submitReflection("web", ex.exerciseId, learnerCode, empty)).accepted).toBe(false);
-    expect((await submitReflection("web", ex.exerciseId, learnerCode, empty)).accepted).toBe(true);
+
+    // Taken on the first try, labelled, and the level does not go up.
+    const done = await submitReflection("web", ex.exerciseId, learnerCode, empty);
+    expect(done.clearReason).toBe(false);
+    expect(done.feedback).toMatch(/rule/i);
+    expect(done.progress.concepts[0]).toMatchObject({ solved: 1, firstTry: 1, fixedButCouldNotSayWhy: 1, level: 2 });
+    expect(done.next.conceptId).toBe("degree");
+
+    // The lecturer sees it as a count, with no learner code.
+    const klass = await classOverview("web", COURSE);
+    expect(klass.concepts[0].fixedButCouldNotSayWhy).toEqual({ exercises: 1, learners: 1 });
+    expect(JSON.stringify(klass)).not.toContain(learnerCode);
+
+    // The same idea comes back once. A second unclear answer does not trap the student there.
+    const again = await nextExercise("web", learnerCode, COURSE);
+    expect(again.concept.conceptId).toBe("degree");
+    await submitFix("web", again.exerciseId, learnerCode, solution(specOf(again.exerciseId)));
+    const second = await submitReflection("web", again.exerciseId, learnerCode, empty);
+    expect(second.next.conceptId).not.toBe("degree");
   });
   it("tells a reason from filler", () => {
     expect(tooVague("It was wrong because the label was wrong.")).toBe(true);

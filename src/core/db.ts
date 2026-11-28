@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS steps (
 const holder = globalThis as { __db?: DatabaseSync; __schema?: number };
 
 // Raise this whenever the schema below changes, so a connection kept across a reload is brought up to date.
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 export function db(): DatabaseSync {
   if (holder.__db && holder.__schema === SCHEMA_VERSION) return holder.__db;
@@ -71,7 +71,7 @@ export function db(): DatabaseSync {
   d.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 4000;");
   d.exec(SCHEMA);
   // Columns added after the first release. SQLite has no "add column if not exists".
-  for (const column of ["reflection_tries INTEGER NOT NULL DEFAULT 0"]) {
+  for (const column of ["reflection_clear INTEGER"]) {
     try {
       d.exec(`ALTER TABLE exercises ADD COLUMN ${column}`);
     } catch {

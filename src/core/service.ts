@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { practice } from "@/config/app";
 import { coach } from "./coach";
 import type { Concept, Course } from "./course";
 import { db } from "./db";
@@ -13,7 +14,9 @@ export type Via = "mcp" | "panel" | "web";
 
 type ExerciseRow = {
   id: string; learner: string; course_id: string; concept_id: string; spec: string; planted: string; status: "open" | "solved";
-  attempts: number; misconception: string | null; reflection: string | null; reflection_feedback: string | null; reflection_tries: number;
+  attempts: number; misconception: string | null; reflection: string | null; reflection_feedback: string | null;
+  /** 1 if the reflection gave a clear reason, 0 if not, null before it is written. */
+  reflection_clear: number | null;
   created_at: number; solved_at: number | null;
 };
 
@@ -105,6 +108,10 @@ function progressOf(code: string, c: Course) {
     const mine = rows.filter((r) => r.concept_id === k.id);
     const solved = mine.filter((r) => r.status === "solved");
     const firstTry = solved.filter((r) => r.attempts === 1).length;
+    // Fixed it, but the reflection gave no clear reason.
+    const unexplained = solved.filter((r) => r.reflection_clear === 0).length;
+    // Only a first-try fix with a clear reason moves the level up.
+    const sure = solved.filter((r) => r.attempts === 1 && r.reflection_clear !== 0).length;
     const seen: Record<string, number> = {};
     for (const r of mine) if (r.misconception) seen[r.misconception] = (seen[r.misconception] ?? 0) + 1;
     return {
@@ -112,9 +119,10 @@ function progressOf(code: string, c: Course) {
       title: k.title,
       solved: solved.length,
       firstTry,
+      fixedButCouldNotSayWhy: unexplained,
       /** 0 to 1. A first-try fix counts fully, a later fix half. Three first-try fixes is mastery. */
       mastery: Math.min(1, Math.round(((firstTry + (solved.length - firstTry) * 0.5) / 3) * 100) / 100),
-      level: Math.min(3, 1 + firstTry) as Level,
+      level: Math.min(3, practice.startLevel + sure) as Level,
       misconceptions: Object.entries(seen).map(([code_, times]) => ({ code: code_, text: templates[k.template].misconceptions[code_] ?? code_, times })),
     };
   });
@@ -180,6 +188,14 @@ function choose(code: string, c: Course, wanted?: string): { conceptId: string; 
         conceptId: last.concept_id, level: spec.level, focus: last.misconception,
         why: "Your last attempt showed a specific slip, so this one is built around it.",
       };
+    }
+  }
+  if (last && last.reflection_clear === 0) {
+    // Fixed, but without a clear reason: the same idea once more before moving on. One repeat, not a loop.
+    const before = rows.filter((r) => r.concept_id === last.concept_id).at(-2);
+    if (!before || before.reflection_clear !== 0) {
+      const spec = JSON.parse(last.spec) as ExerciseSpec;
+      return { conceptId: last.concept_id, level: spec.level, why: "You fixed the last one, but the reason wasn't clear yet, so here is the same idea once more." };
     }
   }
   const weakest = [...progress.concepts].sort((a, b) => a.mastery - b.mastery || a.solved - b.solved)[0];
@@ -287,38 +303,34 @@ export function submitFix(via: Via, exerciseId: string, learnerCode: string, gra
   });
 }
 
-const MAX_REFLECTION_RETRIES = 2;
-
-/** Takes the one-sentence reflection that closes an exercise. A sentence with no reason in it is sent back. */
+/**
+ * Takes the one-sentence reflection that closes an exercise. It is never refused. A sentence with no clear
+ * reason in it is recorded as such: the concept comes back once more, and the lecturer sees the count.
+ */
 export function submitReflection(via: Via, exerciseId: string, learnerCode: string, text: string) {
   return step(via, "submit_reflection", { learner: learnerCode, exerciseId, input: { text } }, async () => {
     const r = owned(exerciseId, learnerCode);
     if (r.status !== "solved") throw new Refused("Fix the diagram first; the reflection comes after.");
     if (r.reflection) throw new Refused("This exercise already has its reflection.");
-    const words = text.trim().split(/\s+/).filter(Boolean);
-    if (words.length < 5) throw new Refused("Write a full sentence: why was the diagram wrong?");
+    if (!text.trim()) throw new Refused("Write a sentence: why was the diagram wrong?");
     const clean = text.trim().slice(0, 600);
     const spec = JSON.parse(r.spec) as ExerciseSpec;
     const c = course(r.course_id);
     const k = concept(c, r.concept_id);
     const t = templates[spec.template];
     const planted = JSON.parse(r.planted) as Finding;
-    // Two sentences may be sent back for having no reason in them. The third is taken as it is.
     const judged = await coach.reflection({
-      concept: k, reflection: clean, attempts: r.attempts, lenient: r.reflection_tries >= MAX_REFLECTION_RETRIES,
+      concept: k, reflection: clean, attempts: r.attempts,
       plantedStep: t.steps[planted.step],
       misconception: r.misconception ? (t.misconceptions[r.misconception] ?? null) : null,
     });
-    if (!judged.accepted) {
-      db().prepare("UPDATE exercises SET reflection_tries = reflection_tries + 1 WHERE id = ?").run(exerciseId);
-      return { accepted: false as const, feedback: judged.feedback, triesLeft: MAX_REFLECTION_RETRIES - r.reflection_tries };
-    }
     const feedback = judged.feedback;
-    db().prepare("UPDATE exercises SET reflection = ?, reflection_feedback = ? WHERE id = ?").run(clean, feedback, exerciseId);
+    db().prepare("UPDATE exercises SET reflection = ?, reflection_feedback = ?, reflection_clear = ? WHERE id = ?").run(clean, feedback, judged.clear ? 1 : 0, exerciseId);
     const progress = progressOf(learnerCode, c);
     const upcoming = choose(learnerCode, c);
     return {
-      accepted: true as const,
+      /** False when the student fixed the diagram but the sentence gave no clear reason. */
+      clearReason: judged.clear,
       feedback,
       progress,
       next: { conceptId: upcoming.conceptId, title: concept(c, upcoming.conceptId).title, level: upcoming.level, why: upcoming.why },
@@ -406,6 +418,7 @@ export function classOverview(via: Via, courseId: string) {
       const mine = rows.filter((r) => r.concept_id === k.id && r.attempts > 0);
       const solved = mine.filter((r) => r.status === "solved");
       const firstTry = solved.filter((r) => r.attempts === 1).length;
+      const unexplained = solved.filter((r) => r.reflection_clear === 0);
       const counts = new Map<string, { exercises: number; learners: Set<string> }>();
       for (const r of mine) {
         if (!r.misconception) continue;
@@ -422,6 +435,8 @@ export function classOverview(via: Via, courseId: string) {
         attempted: mine.length,
         solved: solved.length,
         firstTryRate: mine.length ? Math.round((firstTry / mine.length) * 100) / 100 : null,
+        /** Students who repaired the diagram but whose reflection gave no clear reason. */
+        fixedButCouldNotSayWhy: { exercises: unexplained.length, learners: new Set(unexplained.map((r) => r.learner)).size },
         misconceptions: [...counts].map(([code, n]) => ({
           code, text: templates[k.template].misconceptions[code] ?? code, exercises: n.exercises, learners: n.learners.size,
         })).sort((a, b) => b.learners - a.learners || b.exercises - a.exercises),

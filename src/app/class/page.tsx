@@ -53,6 +53,11 @@ export default async function ClassView() {
               <p className="mt-2 text-sm text-muted-foreground">
                 {count(c.learners, "student", "students")}, {c.attempted} attempted, {c.solved} solved
               </p>
+              {c.fixedButCouldNotSayWhy.learners > 0 && (
+                <p className="mt-3 rounded-2xl bg-secondary px-3 py-2 text-sm">
+                  <b>{count(c.fixedButCouldNotSayWhy.learners, "student", "students")}</b> fixed it but couldn&rsquo;t say why.
+                </p>
+              )}
               {c.misconceptions.length ? (
                 <ul className="mt-3 grid gap-2">
                   {c.misconceptions.map((m) => (

@@ -30,7 +30,6 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
-  const [sentBack, setSentBack] = useState<string | null>(null);
   const [handedOn, setHandedOn] = useState(false);
 
   useEffect(() => {
@@ -86,14 +85,8 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
     e.preventDefault();
     run(async () => {
       const result = await api.reflect(ex.exerciseId, ex.learnerCode, reflection);
-      if (!result.accepted) {
-        setSentBack(result.feedback);
-        api.note?.(`The student's reflection "${reflection.trim()}" gave no reason, so the panel sent it back with: ${result.feedback}`);
-        return;
-      }
-      setSentBack(null);
       setDone(result);
-      api.note?.(`The student wrote their reflection: "${reflection.trim()}". Feedback shown: ${result.feedback} Next up: ${result.next.title}, level ${result.next.level}.`);
+      api.note?.(`The student wrote their reflection: "${reflection.trim()}".${result.clearReason ? "" : " It gave no clear reason, so the same idea comes back once more."} Feedback shown: ${result.feedback} Next up: ${result.next.title}, level ${result.next.level}.`);
     });
   };
 
@@ -174,16 +167,15 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
           <b>Fixed{attempts > 1 ? ` on attempt ${attempts}` : " on the first try"}.</b>
           <label htmlFor={`r-${ex.exerciseId}`}>In one sentence: why was the diagram wrong?</label>
           <textarea id={`r-${ex.exerciseId}`} rows={2} maxLength={600} value={reflection} onChange={(e) => setReflection(e.target.value)} placeholder="It was wrong because…" />
-          {sentBack && <p className="sx-back" role="status">{sentBack}</p>}
           <div className="sx-actions">
-            <button type="submit" className="sx-button" disabled={busy || reflection.trim().length < 12}>{busy ? "Saving…" : "Save reflection"}</button>
+            <button type="submit" className="sx-button" disabled={busy || !reflection.trim()}>{busy ? "Saving…" : "Save reflection"}</button>
           </div>
         </form>
       )}
 
       {reflected && (
         <div className="sx-note sx-note-right">
-          <b>Done.</b>
+          <b>{done && !done.clearReason ? "Fixed, but the reason isn't clear yet." : "Done."}</b>
           <p className="sx-quote">{done ? reflection.trim() : ex.reflection}</p>
           <p>{done ? done.feedback : ex.reflectionFeedback}</p>
           {right && <p className="sx-muted">{right.whatWasWrong}</p>}

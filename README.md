@@ -120,7 +120,7 @@ Out for now:
 | `next_exercise` | Opens the next exercise as a panel; picks it from the learner's progress |
 | `load_exercise` | The diagram. Panel only: the assistant can't see it |
 | `submit_fix` | Checks a repaired diagram. Panel only: the assistant can't submit for the student |
-| `submit_reflection` | Takes the one-sentence reflection. Sends it back if it gives no reason; otherwise returns feedback and progress |
+| `submit_reflection` | Stores the one-sentence reflection and labels it: clear reason or not. Returns feedback and progress |
 | `exercise_context` | What the assistant needs to answer the student itself: the concept, the lecture, the attempts so far. Not where the mistake is |
 | `get_progress` | Mastery per concept and the slips seen so far |
 | `class_overview` | Class totals for the lecturer |
@@ -129,7 +129,7 @@ Out for now:
 
 - The assistant can't see the diagram or submit a fix: those two tools are visible to the panel only.
 - A submission that changes a locked part, or the vertex set, is refused before it is graded.
-- The next exercise is held back until the reflection is written, and a reflection with no reason in it is sent back (twice at most).
+- The next exercise is held back until the reflection is written. The reflection is never refused, but one with no clear reason is recorded: the same idea comes back once more, and the lecturer sees how many students fixed it without being able to say why.
 - A hint that names a vertex it shouldn't is thrown away and replaced by a fixed one (`leaks` in `src/core/coach.ts`).
 - If the model is slow, down or returns nothing, the fixed hint is used. Checking never needs the model.
 - The class view returns counts only, never a learner code.
