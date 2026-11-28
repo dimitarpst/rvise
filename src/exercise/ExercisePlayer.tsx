@@ -331,7 +331,8 @@ function Round({ api, id, progress, review, onReflected, onNext, onFinish }: {
 
       {ex.spot && (
         <div className="sx-spot">
-          <Spot view={ex.spot} tried={tried} look={look} answer={answer} busy={busy} onTap={check} />
+          {/* The part is marked as found at once; how it reads when put right appears with the reason, not before. */}
+          <Spot view={ex.spot} tried={tried} look={look} answer={answer && !reflected ? { ...answer, fix: null } : answer} busy={busy} onTap={check} />
         </div>
       )}
 
@@ -425,8 +426,8 @@ function Round({ api, id, progress, review, onReflected, onNext, onFinish }: {
         {state === "right" && (
           <form onSubmit={saveReflection}>
             <div className="sx-verdict" role="status">
+              {/* What the lecture has there is the reason being asked for: it is shown once the student has given theirs. */}
               <b>Correct{attempts > 1 ? "" : ", first try"}</b>
-              {right && <p>{right.whatWasWrong}</p>}
               <textarea id={`r-${ex.exerciseId}`} rows={1} maxLength={600} value={reflection} onChange={(e) => setReflection(e.target.value)}
                 onKeyDown={(e) => {
                   // Enter sends it; Shift+Enter is a new line.
@@ -449,6 +450,7 @@ function Round({ api, id, progress, review, onReflected, onNext, onFinish }: {
             <div className="sx-verdict" role="status">
               <b>{done ? VERDICTS[done.verdict] : "Correct"}</b>
               {(done ? done.feedback : ex.reflectionFeedback) && <p>{done ? done.feedback : ex.reflectionFeedback}</p>}
+              {(answer ?? right) && <p className="sx-muted">{(answer ?? right)!.whatWasWrong}</p>}
               {done && !done.clearReason && <p className="sx-muted">This idea comes back later.</p>}
             </div>
             {handedOn ? (
