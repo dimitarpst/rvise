@@ -20,6 +20,8 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "Something wen
  * Without it (inside a chat) there is one exercise per panel, and the next one is asked for in the chat.
  */
 const LEVELS = ["", "Easy", "Medium", "Hard"];
+/** The headline after the student's reason has been judged. */
+const VERDICTS = { yes: "That's the reason", maybe: "Partly right", no: "Not quite the reason", idk: "Here's why" } as const;
 
 /** Where a lesson's progress is kept between visits. */
 const stored = (key: string | undefined): Outcome[] => {
@@ -194,19 +196,11 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
 
   const saveReflection = (e: FormEvent) => {
     e.preventDefault();
+    if (!reflection.trim()) return;
+    // Text that isn't an answer comes back as an error, and the box stays open for a real one.
     run(async () => {
       const result = await api.reflect(ex.exerciseId, ex.learnerCode, reflection);
       onReflected({ title: ex.concept.title, attempts: right?.attempt ?? ex.attempts, clearReason: result.clearReason });
-      // Nothing written: no feedback to read, so go straight on.
-      if (result.skipped) {
-        api.note?.("The student skipped the one-sentence reason.");
-        if (last && onFinish) return onFinish({ learnerCode: ex.learnerCode, courseId: ex.courseId });
-        const opened = await api.next(ex.learnerCode, ex.courseId);
-        if (opened) return onNext(opened.exerciseId);
-        setDone(result);
-        setHandedOn(true);
-        return;
-      }
       setDone(result);
       api.note?.(`The student wrote their reflection: "${reflection.trim()}".${result.clearReason ? "" : " It gave no clear reason, so the same idea comes back once more."} Feedback shown: ${result.feedback} Next up: ${result.next.title}, level ${result.next.level}.`);
     });
@@ -348,11 +342,11 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
               <b>Correct{attempts > 1 ? "" : ", first try"}</b>
               {right && <p>{right.whatWasWrong}</p>}
               <textarea id={`r-${ex.exerciseId}`} rows={1} maxLength={600} value={reflection} onChange={(e) => setReflection(e.target.value)}
-                aria-label="Why was it wrong? Optional" placeholder="Why was it wrong? One line, if you like" />
+                aria-label="Why was it wrong?" placeholder="Why was it wrong? One line" />
             </div>
             <div className="sx-foot-row">
-              <span className="sx-muted">{reflection.trim() ? "" : "Optional. Saying why moves you up a level faster."}</span>
-              <button type="submit" className="sx-button sx-button-big" disabled={busy}>{busy ? "…" : "Continue"}</button>
+              <span className="sx-muted">Not sure? &ldquo;I don&rsquo;t know&rdquo; is an answer too.</span>
+              <button type="submit" className="sx-button sx-button-big" disabled={busy || !reflection.trim()}>{busy ? "…" : "Continue"}</button>
             </div>
           </form>
         )}
@@ -360,7 +354,7 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
         {state === "done" && (
           <>
             <div className="sx-verdict" role="status">
-              <b>{done && !done.clearReason ? "Correct, but that wasn't a reason yet" : "Correct"}</b>
+              <b>{done ? VERDICTS[done.verdict] : "Correct"}</b>
               {(done ? done.feedback : ex.reflectionFeedback) && <p>{done ? done.feedback : ex.reflectionFeedback}</p>}
               {done && !done.clearReason && <p className="sx-muted">This idea comes back once more.</p>}
             </div>

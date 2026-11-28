@@ -53,6 +53,15 @@ export function ClassReport({ view }: { view: View }) {
                   <div className="h-2 overflow-hidden rounded-full bg-accent">
                     <div className={`h-full rounded-full ${rate < 50 ? "bg-mark" : "bg-ok"}`} style={{ width: `${rate}%` }} />
                   </div>
+                  {c.reasons.explained + c.reasons.partly + c.reasons.wrongReason + c.reasons.didNotKnow > 0 && (
+                    <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                      <span className="text-foreground">Asked why it was wrong:</span>
+                      <span><b className="text-ok tabular-nums">{c.reasons.explained}</b> explained it</span>
+                      <span><b className="text-foreground tabular-nums">{c.reasons.partly}</b> partly</span>
+                      <span><b className="text-mark tabular-nums">{c.reasons.wrongReason}</b> wrong reason</span>
+                      <span><b className="text-mark tabular-nums">{c.reasons.didNotKnow}</b> didn&rsquo;t know</span>
+                    </p>
+                  )}
                   {(c.misconceptions.length > 0 || c.fixedButCouldNotSayWhy.learners > 0) && (
                     <ul className="grid gap-1 text-sm">
                       {c.misconceptions.map((m) => (
@@ -63,7 +72,7 @@ export function ClassReport({ view }: { view: View }) {
                       ))}
                       {c.fixedButCouldNotSayWhy.learners > 0 && (
                         <li className="flex justify-between gap-3">
-                          <span>Fixed it but couldn&rsquo;t say why</span>
+                          <span>Solved it but couldn&rsquo;t say why</span>
                           <span className="shrink-0 text-muted-foreground tabular-nums">{count(c.fixedButCouldNotSayWhy.learners, "student", "students")}</span>
                         </li>
                       )}

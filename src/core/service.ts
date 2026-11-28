@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { practice } from "@/config/app";
 import { allowed, enrolledCourseIds, newLearnerCode, userByLearner } from "./accounts";
 import { Refused, step, type Via } from "./base";
-import { coach } from "./coach";
+import { coach, type Verdict } from "./coach";
 import type { Concept, Course, Statement } from "./course";
 import { db } from "./db";
 import { check, generate, type ExerciseSpec } from "./exercise";
@@ -17,8 +17,10 @@ export { Refused, type Via };
 type ExerciseRow = {
   id: string; learner: string; course_id: string; concept_id: string; spec: string; planted: string; status: "open" | "solved";
   attempts: number; misconception: string | null; reflection: string | null; reflection_feedback: string | null;
-  /** 1 if the reflection gave a clear reason, 0 if not, null before it is written or when it was skipped (reflection is then ""). */
+  /** 1 for a right reason, 0 for a wrong one or "I don't know" (the idea then comes back once), null before it is written or for a partly right one. */
   reflection_clear: number | null;
+  /** How the reason was judged: yes, maybe, no or idk. Null before it is written, and on rows from before this was kept. */
+  reflection_verdict: Verdict | null;
   created_at: number; solved_at: number | null;
 };
 
@@ -145,7 +147,7 @@ function progressOf(code: string, c: Course) {
     const firstTry = solved.filter((r) => r.attempts === 1).length;
     // Fixed it, but the reflection gave no clear reason.
     const unexplained = solved.filter((r) => r.reflection_clear === 0).length;
-    // Only a first-try fix with a clear reason moves the level up. Skipping the reason neither raises nor repeats.
+    // Only a first-try fix with a right reason moves the level up. A partly right one neither raises nor repeats.
     const sure = solved.filter((r) => r.attempts === 1 && r.reflection_clear === 1).length;
     const seen: Record<string, number> = {};
     for (const r of mine) if (r.misconception) seen[r.misconception] = (seen[r.misconception] ?? 0) + 1;
@@ -251,7 +253,7 @@ export function nextExercise(via: Via, learnerCode: string, courseId: string, co
     const c = courseFor(learnerCode, courseId);
     const last = exercisesOf(learnerCode, c.id).at(-1);
     if (last && (last.status === "open" || last.reflection === null)) {
-      return { ...view(last), resumed: true, why: last.status === "open" ? "This exercise is still open." : "Say why it was wrong, or skip that, to close this exercise first." };
+      return { ...view(last), resumed: true, why: last.status === "open" ? "This exercise is still open." : "Say why it was wrong to close this exercise first. \"I don't know\" is an answer too." };
     }
     const pick = choose(learnerCode, c, conceptId);
     const k = concept(c, pick.conceptId);
@@ -319,7 +321,7 @@ function submitPick(r: ExerciseRow, c: Course, k: Concept, spec: StatementSpec, 
       correct: true as const, attempt,
       whatWasWrong: `Slide ${planted.slide} says: "${planted.right}"`,
       concept: k.summary, source,
-      next: "The student can now say in one sentence why it was wrong. That is optional.",
+      next: "Now the student says in one sentence why it was wrong. \"I don't know\" is accepted; gibberish is not.",
       needsReflection: true,
     };
   }
@@ -351,7 +353,7 @@ function submitFlow(r: ExerciseRow, c: Course, k: Concept, spec: FlowSpec, answe
       correct: true as const, attempt,
       whatWasWrong: `On slide ${planted.slide}, "${name(planted.was[0])}" leads to "${name(planted.was[1])}".`,
       concept: k.summary, source,
-      next: "The student can now say in one sentence why it was wrong. That is optional.",
+      next: "Now the student says in one sentence why it was wrong. \"I don't know\" is accepted; gibberish is not.",
       needsReflection: true,
     };
   }
@@ -402,7 +404,7 @@ export function submitFix(via: Via, exerciseId: string, learnerCode: string, gra
         whatWasWrong: `It was ${where(planted)}. ${t.steps[planted.step]}`,
         concept: k.summary,
         source: sourceOf(c, k),
-        next: "The student can now say in one sentence why it was wrong. That is optional.",
+        next: "Now the student says in one sentence why it was wrong. \"I don't know\" is accepted; gibberish is not.",
         needsReflection: true,
       };
     }
@@ -426,26 +428,24 @@ export function submitFix(via: Via, exerciseId: string, learnerCode: string, gra
   });
 }
 
+/** How a stored row was judged, including rows from before the verdict was kept. */
+const verdictOf = (r: Pick<ExerciseRow, "reflection" | "reflection_clear" | "reflection_verdict">): Verdict | null =>
+  r.reflection === null || r.reflection === "" ? null : (r.reflection_verdict ?? (r.reflection_clear === 0 ? "no" : "yes"));
+
 /**
- * Takes the one-sentence reflection that closes an exercise. It is optional: an empty text skips it, with no
- * feedback, no level-up and no repeat. A sentence is never refused. A sentence with no clear
- * reason in it is recorded as such: the concept comes back once more, and the lecturer sees the count.
+ * Takes the one-sentence reason that closes an exercise, and has it judged. The student has to answer:
+ * nothing, or gibberish, is sent back. An honest "I don't know" is accepted and recorded as that. Any real
+ * sentence is kept and graded: a right reason (yes), a partly right one (maybe), or not the reason (no).
+ * After "no" or "I don't know" the same idea comes back once more, and the lecturer sees the counts.
  */
 export function submitReflection(via: Via, exerciseId: string, learnerCode: string, text: string) {
   return step(via, "submit_reflection", { learner: learnerCode, exerciseId, input: { text } }, async () => {
     const r = owned(exerciseId, learnerCode);
-    if (r.status !== "solved") throw new Refused("Solve the exercise first; the reflection comes after.");
+    if (r.status !== "solved") throw new Refused("Solve the exercise first; the reason comes after.");
     if (r.reflection !== null) throw new Refused("This exercise is already closed.");
     const clean = text.trim().slice(0, 600);
-    if (!clean) {
-      const c = course(r.course_id);
-      db().prepare("UPDATE exercises SET reflection = '' WHERE id = ?").run(exerciseId);
-      const upcoming = choose(learnerCode, c);
-      return {
-        skipped: true, clearReason: true, feedback: "", progress: progressOf(learnerCode, c),
-        next: { conceptId: upcoming.conceptId, title: concept(c, upcoming.conceptId).title, level: upcoming.level, why: upcoming.why },
-      };
-    }
+    const again = "Say why it was wrong in a few words. If you don't know, write \"I don't know\".";
+    if (!clean) throw new Refused(again);
     const c = course(r.course_id);
     const k = concept(c, r.concept_id);
     const x = shape(r, k);
@@ -454,14 +454,19 @@ export function submitReflection(via: Via, exerciseId: string, learnerCode: stri
       plantedStep: x.plantedStep,
       misconception: r.misconception ? (x.misconceptions[r.misconception] ?? null) : null,
     });
+    // Not an answer: nothing is stored, and the exercise stays open for a real one.
+    if (judged.verdict === "garbled") throw new Refused(`That doesn't read as an answer. ${again}`);
+    const verdict = judged.verdict;
     const feedback = judged.feedback;
-    db().prepare("UPDATE exercises SET reflection = ?, reflection_feedback = ?, reflection_clear = ? WHERE id = ?").run(clean, feedback, judged.clear ? 1 : 0, exerciseId);
+    const clear = verdict === "yes" ? 1 : verdict === "maybe" ? null : 0;
+    db().prepare("UPDATE exercises SET reflection = ?, reflection_feedback = ?, reflection_clear = ?, reflection_verdict = ? WHERE id = ?").run(clean, feedback, clear, verdict, exerciseId);
     const progress = progressOf(learnerCode, c);
     const upcoming = choose(learnerCode, c);
     return {
-      skipped: false,
-      /** False when the student fixed the diagram but the sentence gave no clear reason. */
-      clearReason: judged.clear,
+      /** yes: the right reason. maybe: partly. no: not the reason. idk: the student said they don't know. */
+      verdict,
+      /** False after "no" or "idk": the same idea then comes back once more. */
+      clearReason: verdict === "yes" || verdict === "maybe",
       feedback,
       progress,
       next: { conceptId: upcoming.conceptId, title: concept(c, upcoming.conceptId).title, level: upcoming.level, why: upcoming.why },
@@ -575,7 +580,14 @@ export function classOverview(via: Via, courseId: string, lecturerLearnerCode?: 
         attempted: mine.length,
         solved: solved.length,
         firstTryRate: mine.length ? Math.round((firstTry / mine.length) * 100) / 100 : null,
-        /** Students who repaired the diagram but whose reflection gave no clear reason. */
+        /** How the reasons students gave were judged, as counts of exercises. */
+        reasons: {
+          explained: solved.filter((r) => verdictOf(r) === "yes").length,
+          partly: solved.filter((r) => verdictOf(r) === "maybe").length,
+          wrongReason: solved.filter((r) => verdictOf(r) === "no").length,
+          didNotKnow: solved.filter((r) => verdictOf(r) === "idk").length,
+        },
+        /** Students who solved it but gave a wrong reason or said they didn't know. */
         fixedButCouldNotSayWhy: { exercises: unexplained.length, learners: new Set(unexplained.map((r) => r.learner)).size },
         misconceptions: [...counts].map(([code, n]) => ({
           code, text: misText(k, code), exercises: n.exercises, learners: n.learners.size,

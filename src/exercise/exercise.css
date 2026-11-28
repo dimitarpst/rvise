@@ -181,6 +181,7 @@
 .sx-verdict > b { font-size: 17px; }
 .sx-foot-wrong .sx-verdict > b { color: var(--sx-accent); }
 .sx-foot-right .sx-verdict > b, .sx-foot-done .sx-verdict > b { color: var(--sx-ok); }
+.sx-player .sx-error { margin: 10px 0 0 !important; }
 .sx-verdict label { font-weight: 600; margin-top: 6px; }
 .sx-button-big { padding: 13px 30px; font-size: 16px; min-width: 150px; }
 @keyframes sx-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }

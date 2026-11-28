@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { leaks, tooVague } from "./coach";
+import { garbled, leaks, readVerdict, saysDontKnow, tooVague } from "./coach";
 import { resetDb, db } from "./db";
 import { solution, type ExerciseSpec } from "./exercise";
 import { degree, loopsAt, withValue } from "./graph";
@@ -92,7 +92,7 @@ describe("the learning loop", () => {
 });
 
 describe("the reflection check", () => {
-  it("never refuses a reflection, but records one with no reason and brings the idea back once", async () => {
+  it("keeps a sentence with no reason in it as a wrong reason, and brings the idea back once", async () => {
     const { learnerCode } = await startPractice("web", COURSE);
     const ex = await nextExercise("web", learnerCode, COURSE, "degree");
     await submitFix("web", ex.exerciseId, learnerCode, solution(specOf(ex.exerciseId)));
@@ -127,25 +127,68 @@ describe("the reflection check", () => {
   });
 });
 
-describe("skipping the reflection", () => {
-  it("closes the exercise with no feedback, no level-up and no repeat", async () => {
+describe("judging the reason", () => {
+  const solved = async () => {
     const { learnerCode } = await startPractice("web", COURSE);
     const ex = await nextExercise("web", learnerCode, COURSE, "degree");
     await submitFix("web", ex.exerciseId, learnerCode, solution(specOf(ex.exerciseId)));
-    expect((await nextExercise("web", learnerCode, COURSE)).needsReflection).toBe(true);
+    return { learnerCode, ex };
+  };
 
-    const skipped = await submitReflection("web", ex.exerciseId, learnerCode, "   ");
-    expect(skipped).toMatchObject({ skipped: true, feedback: "" });
-    expect(skipped.progress.concepts[0]).toMatchObject({ solved: 1, firstTry: 1, fixedButCouldNotSayWhy: 0, level: 2 });
-    expect(skipped.next.conceptId).not.toBe("degree");
-    await expect(submitReflection("web", ex.exerciseId, learnerCode, "Now I want to say it.")).rejects.toThrow(/already closed/);
+  it("sends gibberish and silence back, and stores nothing until there is a real answer", async () => {
+    const { learnerCode, ex } = await solved();
+    for (const junk of ["", "   ", "aaa", "AAAAAAAAAAAAAAAA", "....", "sdf", "x", "zzzzzz zzzz", "?!?!"]) {
+      await expect(submitReflection("web", ex.exerciseId, learnerCode, junk), junk).rejects.toThrow(/I don't know/);
+    }
+    // Still open: the next exercise is held back, and nothing reached the lecturer.
+    const held = await nextExercise("web", learnerCode, COURSE);
+    expect(held).toMatchObject({ exerciseId: ex.exerciseId, needsReflection: true });
+    expect((await classOverview("web", COURSE)).reflections).toEqual([]);
+    expect(recentSteps().filter((s) => s.action === "submit_reflection" && !s.ok).length).toBe(9);
+    // A real answer after that is taken.
+    expect((await submitReflection("web", ex.exerciseId, learnerCode, REFLECTION)).verdict).toBe("yes");
+  });
 
-    const next = await nextExercise("web", learnerCode, COURSE);
-    expect(next.exerciseId).not.toBe(ex.exerciseId);
-    // A skipped reason is not shown to the lecturer as a student's words, and is not counted against anyone.
+  it("accepts an honest I don't know, records it as that, and brings the idea back once", async () => {
+    for (const honest of ["idk", "I don't know", "i dont know why", "no idea", "Not sure.", "dunno tbh"]) {
+      const { learnerCode, ex } = await solved();
+      const done = await submitReflection("web", ex.exerciseId, learnerCode, honest);
+      expect(done, honest).toMatchObject({ verdict: "idk", clearReason: false });
+      expect(done.feedback.length).toBeGreaterThan(10);
+      expect(done.next.conceptId).toBe("degree");
+      expect(done.progress.concepts[0]).toMatchObject({ solved: 1, level: 2 });
+    }
     const klass = await classOverview("web", COURSE);
-    expect(klass.reflections).toEqual([]);
-    expect(klass.concepts[0].fixedButCouldNotSayWhy).toEqual({ exercises: 0, learners: 0 });
+    expect(klass.concepts[0].reasons).toEqual({ explained: 0, partly: 0, wrongReason: 0, didNotKnow: 6 });
+    expect(klass.concepts[0].fixedButCouldNotSayWhy).toEqual({ exercises: 6, learners: 6 });
+  });
+
+  it("counts a right reason, a wrong one and an I don't know separately for the lecturer", async () => {
+    const answers: [string, string][] = [[REFLECTION, "yes"], ["It was just wrong, the label was wrong.", "no"], ["idk", "idk"], [REFLECTION, "yes"]];
+    for (const [text, verdict] of answers) {
+      const { learnerCode, ex } = await solved();
+      expect((await submitReflection("web", ex.exerciseId, learnerCode, text)).verdict).toBe(verdict);
+    }
+    const klass = await classOverview("web", COURSE);
+    expect(klass.concepts[0].reasons).toEqual({ explained: 2, partly: 0, wrongReason: 1, didNotKnow: 1 });
+    expect(JSON.stringify(klass.concepts[0].reasons)).not.toMatch(/[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}/);
+  });
+
+  it("tells gibberish and I don't know from a sentence", () => {
+    for (const junk of ["aaa", "AAAAAAAAAAAAAAAA", "....", "sdf", "x", "bbbb cccc", "!!", "12"]) expect(garbled(junk), junk).toBe(true);
+    for (const real of ["idk", "a loop counts twice", "It was wrong", "no idea", "Weil die Schleife doppelt zählt", "не знам", "ok so the edge"]) expect(garbled(real), real).toBe(false);
+    for (const honest of ["idk", "IDK.", "I don't know", "i dont know", "I do not know why", "no idea", "not sure", "I'm not sure", "dunno", "keine ahnung", "i really don't know"]) expect(saysDontKnow(honest), honest).toBe(true);
+    for (const other of ["I don't know why the loop would count once when it has two ends at the vertex", "I know", "the label did not know", "not sure but a loop has two ends so it counts twice"]) expect(saysDontKnow(other), other).toBe(false);
+  });
+
+  it("reads the model's verdict word and the sentence after it", () => {
+    expect(readVerdict("YES\nA loop has two ends, so it counts twice.")).toEqual({ verdict: "yes", feedback: "A loop has two ends, so it counts twice." });
+    expect(readVerdict("  MAYBE: You have the loop, but not why it counts twice.")).toEqual({ verdict: "maybe", feedback: "You have the loop, but not why it counts twice." });
+    expect(readVerdict("NO\nA loop counts twice.")?.verdict).toBe("no");
+    expect(readVerdict("IDK\nA loop counts twice.")?.verdict).toBe("idk");
+    expect(readVerdict("GARBLED")).toEqual({ verdict: "garbled", feedback: "" });
+    expect(readVerdict("I think the student is right.")).toBeNull();
+    expect(readVerdict(null)).toBeNull();
   });
 });
 

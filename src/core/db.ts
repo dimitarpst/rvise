@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS steps (
 const holder = globalThis as { __db?: DatabaseSync; __schema?: number };
 
 // Raise this whenever the schema below changes, so a connection kept across a reload is brought up to date.
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 export function db(): DatabaseSync {
   if (holder.__db && holder.__schema === SCHEMA_VERSION) return holder.__db;
@@ -94,7 +94,7 @@ export function db(): DatabaseSync {
   d.exec(SCHEMA);
   // Columns added after the first release. SQLite has no "add column if not exists".
   // owner: the lecturer's user id (none for the open demo course). code: what students type to join.
-  for (const [table, column] of [["exercises", "reflection_clear INTEGER"], ["courses", "owner TEXT"], ["courses", "code TEXT"], ["courses", "status TEXT NOT NULL DEFAULT 'published'"]]) {
+  for (const [table, column] of [["exercises", "reflection_clear INTEGER"], ["exercises", "reflection_verdict TEXT"], ["courses", "owner TEXT"], ["courses", "code TEXT"], ["courses", "status TEXT NOT NULL DEFAULT 'published'"]]) {
     try {
       d.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`);
     } catch {
