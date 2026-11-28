@@ -11,6 +11,7 @@ import { Progress } from "@/components/ui/progress";
 import { app } from "@/config/app";
 import { JOIN_CODE_LENGTH } from "@/core/accounts";
 import { studentOverview } from "@/core/service";
+import { Count, Reveal, Stage, Title } from "@/components/app/motion";
 
 export const metadata: Metadata = { title: `Home · ${app.displayName}` };
 
@@ -23,7 +24,7 @@ export default async function Dashboard() {
   if (!user) redirect("/signin");
   if (user.role !== "student") redirect("/home");
   return (
-    <main className="mx-auto grid w-full max-w-3xl gap-8 px-4 py-8 sm:py-10">
+    <Stage className="mx-auto grid w-full max-w-3xl gap-8 px-4 py-8 sm:py-10">
       <Suspense fallback={<HeroSkeleton />}>
         <UpNext learner={user.learner} name={user.name} />
       </Suspense>
@@ -45,7 +46,7 @@ export default async function Dashboard() {
         </div>
         <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
       </Link>
-    </main>
+    </Stage>
   );
 }
 
@@ -56,11 +57,11 @@ async function UpNext({ learner, name }: { learner: string; name: string }) {
   const current = view.courses.find((c) => c.courseId === view.current) ?? view.courses[0];
   const started = solved + open > 0;
   return (
-    <div className="grid gap-5">
+    <Reveal className="grid gap-5">
       <section className="grid gap-4 rounded-3xl bg-primary p-6 text-primary-foreground sm:p-8">
         <div>
           <p className="text-sm font-medium opacity-70">{started ? "Up next" : `Welcome, ${name}`}</p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">{current.next?.title ?? current.title}</h1>
+          <Title text={current.next?.title ?? current.title} className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl" />
           <p className="mt-2 opacity-80">
             {current.title}. {started ? current.next?.why : "Each exercise has exactly one planted mistake. Find it and fix it."}
           </p>
@@ -75,7 +76,7 @@ async function UpNext({ learner, name }: { learner: string; name: string }) {
       </section>
       {solved > 0 && (
         <p className="px-1 text-sm text-muted-foreground">
-          <b className="text-foreground">{solved}</b> solved, <b className="text-foreground">{Math.round((firstTry / solved) * 100)}%</b> on the first try
+          <b className="text-foreground"><Count to={solved} /></b> solved, <b className="text-foreground"><Count to={Math.round((firstTry / solved) * 100)} suffix="%" /></b> on the first try
           {fixedButCouldNotSayWhy > 0 && (
             <>
               . <b className="text-foreground">{fixedButCouldNotSayWhy}</b> you fixed without a clear reason; those ideas come back once more
@@ -84,7 +85,7 @@ async function UpNext({ learner, name }: { learner: string; name: string }) {
           .
         </p>
       )}
-    </div>
+    </Reveal>
   );
 }
 
@@ -92,14 +93,14 @@ async function Courses({ learner }: { learner: string }) {
   const view = await overview(learner);
   return (
     <>
-      <ul className="grid gap-2">
+      <Reveal role="list" stagger={0.07} className="grid gap-2">
         {view.courses.map((c) => (
-          <li key={c.courseId}>
+          <div role="listitem" key={c.courseId}>
             <Link href={`/dashboard/${c.courseId}`} className="flex items-center gap-4 rounded-3xl border bg-card p-4 transition-colors hover:border-foreground sm:p-5">
               <div className="grid min-w-0 flex-1 gap-2">
                 <div className="flex items-baseline justify-between gap-x-3">
                   <p className="truncate font-semibold">{c.title}</p>
-                  <p className="shrink-0 text-sm text-muted-foreground tabular-nums">{Math.round(c.mastery * 100)}%</p>
+                  <p className="shrink-0 text-sm text-muted-foreground tabular-nums"><Count to={Math.round(c.mastery * 100)} suffix="%" /></p>
                 </div>
                 <Progress value={c.mastery * 100} className="h-2" />
                 <p className="truncate text-sm text-muted-foreground">
@@ -108,9 +109,9 @@ async function Courses({ learner }: { learner: string }) {
               </div>
               <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
             </Link>
-          </li>
+          </div>
         ))}
-      </ul>
+      </Reveal>
       {view.courses.every((c) => c.openToEveryone) && (
         <p className="px-1 text-sm text-muted-foreground">
           This is the open demo course. When your lecturer shows a course code, join with it and it appears here.

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { app } from "@/config/app";
+import { Stage, Title } from "@/components/app/motion";
 
 export const metadata: Metadata = { title: `Privacy · ${app.displayName}` };
 
@@ -8,9 +9,9 @@ const REPO = "https://github.com/dimitarpst/rvise";
 // What the app keeps about people, in plain words. Keep this in step with the code.
 export default function Privacy() {
   return (
-    <main className="mx-auto grid w-full max-w-2xl gap-6 px-4 py-10 text-[15px] leading-relaxed">
+    <Stage className="mx-auto grid w-full max-w-2xl gap-6 px-4 py-10 text-[15px] leading-relaxed">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Privacy</h1>
+        <Title text="Privacy" />
         <p className="mt-1 text-muted-foreground">
           {app.displayName} is a student project built at hackaTUM 2026. This page says what it keeps about you and why.
         </p>
@@ -55,6 +56,6 @@ export default function Privacy() {
           and we will delete your data.
         </p>
       </section>
-    </main>
+    </Stage>
   );
 }

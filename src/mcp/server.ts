@@ -7,13 +7,14 @@ import { app } from "@/config/app";
 import { joinCourse, JOIN_CODE_LENGTH } from "@/core/accounts";
 import { GraphSchema } from "@/core/graph";
 import { searchLecture } from "@/core/lecture";
+import { practiceOwnMaterial } from "@/core/own";
 import {
   classOverview, defaultCourse, exerciseContext, getProgress, listCourses, loadExercise, nextExercise, Refused, startPractice, submitFix, submitReflection, type Via,
 } from "@/core/service";
 
 const PANEL_URI = `ui://${app.mcpServerName}/exercise.html`;
 
-const INSTRUCTIONS = `${app.displayName} is a study tool: the student learns a lecture by finding and repairing the one planted mistake in an exercise built from it. An exercise is either a diagram to repair, or a few sentences of which one isn't what the lecture says.
+const INSTRUCTIONS = `${app.displayName} is a study tool: the student learns a lecture by finding and repairing the one planted mistake in an exercise built from it. An exercise is a diagram to repair, or something from the lecture with one part changed that the student taps: a few sentences, a bar chart, two groups, a piece of code. On a tapped exercise a second miss shows the answer, and the same idea comes back once.
 
 Who the student is:
 - A student with an account tells you their code ("My ${app.displayName} code is abcd-efgh-jkmn"). Pass it as learnerCode on every call: their progress and their courses are then the same here and on the website.
@@ -26,6 +27,8 @@ How a round goes:
 3. If the answer is wrong, the panel shows what didn't hold and a hint. If the student asks you anything about the exercise, call exercise_context first and answer from what it returns: the concept, the part of the lecture (with the slide text, when the lecture was uploaded), and what they have tried. Name the slide number for what you take from a slide. You answer, in your own words. Don't solve it for them and don't guess where the mistake is.
 4. When it is solved, the student says in one sentence why it was wrong, in the panel or to you (then call submit_reflection with their own words, unchanged). "I don't know" is accepted. Gibberish is sent back with an error: ask them again, and never write the reason for them. Pass on the short feedback it returns and add nothing of your own.
 5. When the student asks for the next one, in the chat or with the panel's button, call next_exercise again with their learnerCode. It opens a new panel, with an exercise picked from what the student just got wrong.
+
+If the student gives you a file of their own to practice from, call practice_my_material with its text, page by page. Say how many pages were read and that no lecturer has reviewed those exercises.
 
 For a question about the lecture that isn't about the current exercise, call search_lecture and answer only from the slides it returns, naming the slide number.
 
@@ -93,6 +96,17 @@ export function server(): McpServer {
     annotations: READ_ONLY,
   }, ({ courseId, learnerCode, query }) => answer(() => searchLecture(via, learnerCode, courseId, query)));
 
+  mcp.registerTool("practice_my_material", {
+    title: "Practice my own material",
+    description: "Turns a file the student gave you (their own notes, a script, slides) into a private course of exercises, the same way a lecturer's upload is read: the server reads the text, plants one mistake per exercise and checks the answers, so you never know where the mistakes are. Needs the student's own learner code from their account. Can take up to a minute. Returns the courseId for next_exercise, how many pages were read, and reviewedByLecturer: false, which you pass on to the student.",
+    inputSchema: z.object({
+      learnerCode: LEARNER,
+      title: z.string().min(3).max(80).describe("A short name for the material, such as the file's title."),
+      pages: z.array(z.string().max(20_000)).min(1).max(300).describe("The text of the file, one string per page or slide, in order, copied as it is. Don't summarise or rewrite it."),
+    }),
+    annotations: WRITES,
+  }, ({ learnerCode, title, pages }) => answer(() => practiceOwnMaterial(via, learnerCode, title, pages)));
+
   mcp.registerTool("start_practice", {
     title: "Start or resume practice",
     description: "Starts practice in a course and returns a learner code and the progress so far. Without a learnerCode it makes a new anonymous learner; with one it resumes. Not needed before the first next_exercise, which makes a learner by itself.",
@@ -102,7 +116,7 @@ export function server(): McpServer {
 
   registerAppTool(mcp, "next_exercise", {
     title: "Next exercise",
-    description: "Opens the student's next exercise as an interactive panel. It has exactly one planted mistake: a diagram from the lecture that the student repairs by hand, or a few sentences of which one isn't what the lecture says. Chosen from their progress: first what they just got wrong, then their weakest concept, harder each time. If the last exercise isn't finished (unsolved, or no reflection yet) it reopens that one. Returns the task and the learner code, never the exercise's content or the mistake.",
+    description: "Opens the student's next exercise as an interactive panel. It has exactly one planted mistake: a diagram from the lecture that the student repairs by hand, or sentences, a bar chart, groups or code from the lecture with one part changed, which the student taps. Chosen from their progress: first what they just got wrong, then their weakest concept, harder each time. If the last exercise isn't finished (unsolved, or no reflection yet) it reopens that one. Returns the task and the learner code, never the exercise's content or the mistake.",
     inputSchema: z.object({
       courseId: COURSE.optional().describe("Course id from list_courses or join_course. Leave out to continue the course the student practiced last."),
       learnerCode: LEARNER.optional().describe("The learner code from an earlier call in this conversation. Leave out on the first call to get one."),
@@ -128,7 +142,7 @@ export function server(): McpServer {
 
   registerAppTool(mcp, "submit_fix", {
     title: "Submit the repaired diagram",
-    description: "Checks the student's answer, for the exercise panel: the repaired diagram, or the sentence picked as the false one.",
+    description: "Checks the student's answer, for the exercise panel: the repaired diagram, or the part tapped as the changed one (a sentence, a bar, an item, a token).",
     inputSchema: z.object({ exerciseId: EXERCISE, learnerCode: LEARNER, graph: GraphSchema.optional(), pick: z.string().max(80).optional() }),
     annotations: WRITES,
     _meta: { ui: { resourceUri: PANEL_URI, visibility: ["app"] } },

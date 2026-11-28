@@ -4,6 +4,7 @@ import { currentUser } from "@/auth";
 import { CopyText } from "@/components/app/CopyText";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { app } from "@/config/app";
+import { Stage, Title } from "@/components/app/motion";
 
 export const metadata: Metadata = { title: `Use in your AI · ${app.displayName}` };
 
@@ -55,9 +56,9 @@ export default async function Connect() {
   ];
   const say = user ? `My ${app.displayName} code is ${user.learner}. Give me my next exercise.` : null;
   return (
-    <main className="mx-auto grid w-full max-w-2xl gap-6 px-4 py-8 sm:py-10">
+    <Stage className="mx-auto grid w-full max-w-2xl gap-6 px-4 py-8 sm:py-10">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Use it inside your AI</h1>
+        <Title text="Use it inside your AI" />
         <p className="mt-1 text-muted-foreground">
           Add {app.displayName} once and the exercises open as a panel in the chat you already use. Pick your assistant.
         </p>
@@ -108,6 +109,6 @@ export default async function Connect() {
           </>
         )}
       </section>
-    </main>
+    </Stage>
   );
 }

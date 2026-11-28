@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { app } from "@/config/app";
 import { studentOverview } from "@/core/service";
+import { Reveal, Stage, Title } from "@/components/app/motion";
 
 export const metadata: Metadata = { title: `Course · ${app.displayName}` };
 
@@ -20,7 +21,7 @@ export default async function StudentCourse({ params }: PageProps<"/dashboard/[c
   const user = await currentUser();
   if (!user) redirect("/signin");
   return (
-    <main className="mx-auto grid w-full max-w-3xl gap-6 px-4 py-8 sm:py-10">
+    <Stage className="mx-auto grid w-full max-w-3xl gap-6 px-4 py-8 sm:py-10">
       <div className="grid gap-1">
         <Link href="/dashboard" className="justify-self-start text-sm text-muted-foreground underline">Home</Link>
         <Suspense fallback={<div className="grid gap-2 pt-1"><TitleSkeleton /><LineSkeleton /></div>}>
@@ -30,7 +31,7 @@ export default async function StudentCourse({ params }: PageProps<"/dashboard/[c
       <Suspense fallback={<RowsSkeleton rows={4} />}>
         <Concepts learner={user.learner} courseId={courseId} />
       </Suspense>
-    </main>
+    </Stage>
   );
 }
 
@@ -38,9 +39,9 @@ async function Heading({ learner, courseId }: { learner: string; courseId: strin
   const c = await courseOf(learner, courseId);
   if (!c) notFound();
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4">
+    <Reveal className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="text-3xl font-bold tracking-tight">{c.title}</h1>
+        <Title text={c.title} />
         <p className="mt-1 text-muted-foreground">
           {c.openToEveryone ? "Open demo course" : c.lecture} · {Math.round(c.mastery * 100)}% mastered
         </p>
@@ -50,7 +51,7 @@ async function Heading({ learner, courseId }: { learner: string; courseId: strin
           {c.progress.exercisesDone ? "Continue" : "Start"} <ArrowRight />
         </Link>
       </Button>
-    </div>
+    </Reveal>
   );
 }
 
@@ -64,9 +65,9 @@ async function Concepts({ learner, courseId }: { learner: string; courseId: stri
           Up next: <b>{c.next.title}</b>. <span className="text-muted-foreground">{c.next.why}</span>
         </p>
       )}
-      <ul className="grid gap-2">
+      <Reveal role="list" stagger={0.06} className="grid gap-2">
         {c.progress.concepts.map((k) => (
-          <li key={k.conceptId} className="grid gap-3 rounded-3xl border bg-card p-4 sm:grid-cols-[1fr_auto] sm:items-center sm:p-5">
+          <div role="listitem" key={k.conceptId} className="grid gap-3 rounded-3xl border bg-card p-4 sm:grid-cols-[1fr_auto] sm:items-center sm:p-5">
             <div className="grid gap-2">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                 <p className="font-semibold">{k.title}</p>
@@ -83,9 +84,9 @@ async function Concepts({ learner, courseId }: { learner: string; courseId: stri
             <Button asChild variant="outline" size="sm" className="justify-self-start rounded-full">
               <Link href={`/practice?course=${c.courseId}&concept=${k.conceptId}`}>Practice this</Link>
             </Button>
-          </li>
+          </div>
         ))}
-      </ul>
+      </Reveal>
     </div>
   );
 }

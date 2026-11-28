@@ -206,3 +206,84 @@
 .sx-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--sx-accent); }
 .sx-dot-ok { background: var(--sx-ok); }
 .sx-finish .sx-foot { animation: none; }
+
+/* ── Exercises answered by tapping a part: a chart, groups, a piece of code. ── */
+.sx-seg-done.sx-seg-again { background: var(--sx-warn) !important; }
+.sx-dot-again { background: var(--sx-warn); }
+.sx-spot { display: grid; }
+.sx-spot [role="button"] { cursor: pointer; }
+.sx-spot [role="button"]:focus-visible { outline: 2px solid var(--sx-ink); outline-offset: 2px; }
+.sx-spot .sx-over [role="button"], .sx-spot [aria-disabled="true"] { cursor: default; }
+
+/* The first miss gets a warm bar, not a red one: it is a second go, not a verdict. */
+.sx-foot-taps.sx-foot-wrong { background: color-mix(in srgb, var(--sx-warn) 16%, transparent); border-top-color: var(--sx-warn); }
+.sx-foot-taps.sx-foot-wrong .sx-verdict > b { color: var(--sx-warn); filter: brightness(0.8); }
+.sx-foot-shown { background: var(--sx-accent-soft); border-top-color: var(--sx-accent); }
+.sx-foot-shown .sx-verdict > b { color: var(--sx-accent); }
+.sx-foot-tip { text-align: center; padding: 4px 0; }
+.sx-statement.sx-found .sx-muted { text-decoration: none; }
+
+/* Chart */
+.sx-chart svg { display: block; width: 100%; height: auto; max-height: 290px; background: var(--sx-bg); border-radius: 20px; user-select: none; -webkit-user-select: none; }
+.sx-col { fill: var(--sx-ink); transition: fill 0.2s; }
+.sx-bar-hit { fill: transparent; transition: fill 0.15s; }
+.sx-bar-part:not([aria-disabled="true"]):hover .sx-bar-hit { fill: color-mix(in srgb, var(--sx-ink) 8%, transparent); }
+.sx-bar-value { text-anchor: middle; font-size: 13px; font-weight: 700; fill: var(--sx-ink); font-variant-numeric: tabular-nums; pointer-events: none; }
+.sx-bar-name { text-anchor: middle; font-size: 11px; font-weight: 500; fill: var(--sx-muted); pointer-events: none; }
+.sx-axis { stroke: var(--sx-ink); stroke-width: 1.5; pointer-events: none; }
+.sx-chart-look { fill: color-mix(in srgb, var(--sx-warn) 18%, transparent); stroke: var(--sx-warn); stroke-width: 2; stroke-dasharray: 6 5; pointer-events: none; }
+.sx-bar-part.sx-part-tried .sx-col { opacity: 0.35; }
+.sx-bar-part.sx-part-fixed .sx-col { fill: var(--sx-ok); }
+.sx-bar-part.sx-part-fixed .sx-bar-value { fill: var(--sx-ok); }
+
+/* Groups */
+.sx-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+.sx-groups-3 { grid-template-columns: 1fr 1fr 1fr; }
+.sx-group { background: var(--sx-bg); border: 1.5px solid var(--sx-line); border-radius: 18px; padding: 12px; display: grid; gap: 6px; transition: border-color 0.2s, background 0.2s; }
+.sx-group h3 { margin: 0 0 2px; font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--sx-muted); }
+.sx-group-look { border-color: var(--sx-warn); border-style: dashed; background: color-mix(in srgb, var(--sx-warn) 14%, var(--sx-bg)); }
+.sx-chip-part { display: block; padding: 9px 11px; border-radius: 12px; background: var(--sx-card); border: 1.5px solid var(--sx-line); font-size: 14px; font-weight: 600; transition: border-color 0.15s, background 0.2s; }
+.sx-chip-part:not([aria-disabled="true"]):hover { border-color: var(--sx-ink); }
+.sx-chip-part.sx-part-tried { opacity: 0.45; }
+.sx-chip-part.sx-part-fixed { background: var(--sx-ok); border-color: var(--sx-ok); color: var(--sx-on-ink); animation: sx-rise 0.3s ease-out; }
+@media (max-width: 420px) { .sx-groups-3 { grid-template-columns: 1fr; } }
+
+/* Code */
+.sx-code { margin: 0; padding: 12px 8px; background: var(--sx-bg); border-radius: 20px; overflow-x: auto; font: 500 14px/1.85 ui-monospace, "JetBrains Mono", "Cascadia Code", Consolas, monospace; tab-size: 4; }
+.sx-code-line { display: block; padding: 0 8px; border-radius: 9px; white-space: pre; }
+.sx-code-look { background: color-mix(in srgb, var(--sx-warn) 18%, transparent); box-shadow: inset 0 0 0 1.5px var(--sx-warn); }
+.sx-tok, .sx-tok-still { color: var(--sx-tl, inherit); }
+.sx[data-theme="dark"] .sx-tok, [data-theme="dark"] .sx .sx-tok, .dark .sx .sx-tok,
+.sx[data-theme="dark"] .sx-tok-still, [data-theme="dark"] .sx .sx-tok-still, .dark .sx .sx-tok-still { color: var(--sx-td, inherit); }
+.sx-tok { padding: 3px 3px; margin: 0 -3px; border-radius: 6px; transition: background 0.12s; }
+.sx-tok:not([aria-disabled="true"]):hover { background: color-mix(in srgb, var(--sx-ink) 12%, transparent); }
+.sx-tok.sx-part-tried { opacity: 0.4; text-decoration: line-through; }
+.sx-tok.sx-part-fixed { background: var(--sx-ok); color: var(--sx-on-ink) !important; }
+.sx-code.sx-over .sx-tok:hover { background: none; }
+.sx-code.sx-over .sx-tok.sx-part-fixed:hover { background: var(--sx-ok); }
+
+/* An exercise from the student's own material. */
+.sx-tag { margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--sx-warn) 22%, transparent); color: var(--sx-ink); letter-spacing: 0.02em; text-transform: none; white-space: nowrap; }
+
+/* The verdict on the student's reason has its own colour: green only for the right reason. */
+.sx-foot-done.sx-judged-maybe { background: color-mix(in srgb, var(--sx-warn) 16%, transparent); border-top-color: var(--sx-warn); }
+.sx-foot-done.sx-judged-maybe .sx-verdict > b { color: var(--sx-warn); filter: brightness(0.8); }
+.sx-foot-done.sx-judged-no, .sx-foot-done.sx-judged-idk { background: var(--sx-accent-soft); border-top-color: var(--sx-accent); }
+.sx-foot-done.sx-judged-no .sx-verdict > b, .sx-foot-done.sx-judged-idk .sx-verdict > b { color: var(--sx-accent); }
+
+/* Three dots while the assistant is thinking. */
+.sx-typing { display: inline-flex; align-items: center; gap: 5px; min-height: 22px; }
+.sx-typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--sx-muted); animation: sx-dot 1.1s ease-in-out infinite; }
+.sx-typing i:nth-child(2) { animation-delay: 0.15s; }
+.sx-typing i:nth-child(3) { animation-delay: 0.3s; }
+p.sx-answer.sx-typing { display: flex; width: fit-content; padding: 12px 14px; }
+.sx-answer { animation: sx-rise 0.2s ease-out; }
+@keyframes sx-dot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-4px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sx-typing i, .sx-answer { animation: none; } }
+
+/* Finished parts of the bar open that exercise again. */
+.sx-track i.sx-seg-link { cursor: pointer; }
+.sx-track i.sx-seg-link:hover, .sx-track i.sx-seg-link:focus-visible { transform: scaleY(1.6); outline: none; }
+.sx-track i { transition: background 0.4s, transform 0.15s; }
+.sx-track i.sx-seg-done.sx-seg-now { box-shadow: 0 0 0 2px var(--sx-card), 0 0 0 4px var(--sx-ink); }
+.sx-track i.sx-seg-here { background: var(--sx-muted); }

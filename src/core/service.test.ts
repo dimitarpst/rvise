@@ -105,19 +105,29 @@ describe("the reflection check", () => {
     expect(done.feedback.length).toBeGreaterThan(10);
     expect(done.feedback).not.toMatch(/you fixed|rule that was broken/i);
     expect(done.progress.concepts[0]).toMatchObject({ solved: 1, firstTry: 1, fixedButCouldNotSayWhy: 1, level: 2 });
-    expect(done.next.conceptId).toBe("degree");
+    // Not straight away: another concept comes first.
+    expect(done.next.conceptId).not.toBe("degree");
 
     // The lecturer sees it as a count, with no learner code.
     const klass = await classOverview("web", COURSE);
     expect(klass.concepts[0].fixedButCouldNotSayWhy).toEqual({ exercises: 1, learners: 1 });
     expect(JSON.stringify(klass)).not.toContain(learnerCode);
 
-    // The same idea comes back once. A second unclear answer does not trap the student there.
+    // Something else in between, with a good reason, and then the same idea comes back, once.
+    const between = await nextExercise("web", learnerCode, COURSE);
+    expect(between.concept.conceptId).not.toBe("degree");
+    await submitFix("web", between.exerciseId, learnerCode, solution(specOf(between.exerciseId)));
+    expect((await submitReflection("web", between.exerciseId, learnerCode, REFLECTION)).next.conceptId).toBe("degree");
     const again = await nextExercise("web", learnerCode, COURSE);
     expect(again.concept.conceptId).toBe("degree");
+    expect(again.why).toMatch(/once more/);
+    // A second weak answer does not trap the student there: no third round of it.
     await submitFix("web", again.exerciseId, learnerCode, solution(specOf(again.exerciseId)));
     const second = await submitReflection("web", again.exerciseId, learnerCode, empty);
     expect(second.next.conceptId).not.toBe("degree");
+    const after = await nextExercise("web", learnerCode, COURSE);
+    await submitFix("web", after.exerciseId, learnerCode, solution(specOf(after.exerciseId)));
+    expect((await submitReflection("web", after.exerciseId, learnerCode, REFLECTION)).next.conceptId).not.toBe("degree");
   });
   it("tells a reason from filler", () => {
     expect(tooVague("It was wrong because the label was wrong.")).toBe(true);
@@ -155,7 +165,7 @@ describe("judging the reason", () => {
       const done = await submitReflection("web", ex.exerciseId, learnerCode, honest);
       expect(done, honest).toMatchObject({ verdict: "idk", clearReason: false });
       expect(done.feedback.length).toBeGreaterThan(10);
-      expect(done.next.conceptId).toBe("degree");
+      expect(done.next.conceptId).not.toBe("degree");
       expect(done.progress.concepts[0]).toMatchObject({ solved: 1, level: 2 });
     }
     const klass = await classOverview("web", COURSE);

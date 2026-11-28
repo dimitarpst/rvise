@@ -5,11 +5,14 @@ import type { Graph } from "@/core/graph";
 import type { Feedback, Loaded, PlayerApi, Reflected } from "./api";
 import { ExerciseSkeleton } from "./ExerciseSkeleton";
 import { GraphCanvas } from "./GraphCanvas";
+import { Spot } from "./Spot";
 
 type Wrong = Extract<Feedback, { correct: false }>;
 type Right = Extract<Feedback, { correct: true }>;
 /** How one exercise of a lesson went, for the finish screen. */
-type Outcome = { title: string; attempts: number; clearReason: boolean };
+type Outcome = { title: string; attempts: number; clearReason: boolean; shown?: boolean; id?: string };
+/** Which part a tapped exercise had changed, known once it is over. */
+type Answer = NonNullable<Loaded["answer"]>;
 type Where = { learnerCode: string; courseId: string };
 
 const message = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Try again.");
@@ -46,6 +49,8 @@ export function ExercisePlayer({ api, exerciseId, lesson, homeHref }: { api: Pla
     }
   };
   const [finished, setFinished] = useState<Where | null>(null);
+  // An earlier exercise of this lesson that the student went back to look at.
+  const [peek, setPeek] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = moved?.from === exerciseId ? moved.to : exerciseId;
@@ -73,9 +78,9 @@ export function ExercisePlayer({ api, exerciseId, lesson, homeHref }: { api: Pla
         <ul className="sx-outcomes">
           {outcomes.map((o, i) => (
             <li key={i}>
-              <span className={`sx-dot${o.attempts === 1 ? " sx-dot-ok" : ""}`} aria-hidden />
+              <span className={`sx-dot${o.attempts === 1 ? " sx-dot-ok" : o.shown ? "" : " sx-dot-again"}`} aria-hidden />
               <span>{o.title}</span>
-              <span className="sx-muted">{o.attempts === 1 ? "first try" : `${o.attempts} tries`}{o.clearReason ? "" : " · comes back once more"}</span>
+              <span className="sx-muted">{o.shown ? "shown to you" : o.attempts === 1 ? "first try" : `${o.attempts} tries`}{o.clearReason ? "" : " · comes back later"}</span>
             </li>
           ))}
         </ul>
@@ -90,12 +95,29 @@ export function ExercisePlayer({ api, exerciseId, lesson, homeHref }: { api: Pla
     );
   }
 
+  const marks = outcomes.map((o) => (o.attempts === 1 ? "first" as const : "again" as const));
+  const canPeek = (i: number) => !!outcomes[i]?.id;
+  const looking = peek !== null ? outcomes[peek] : undefined;
+  if (lesson && looking?.id) {
+    return (
+      <Round
+        key={looking.id}
+        api={api}
+        id={looking.id}
+        progress={{ done: outcomes.length, total, marks, at: peek!, canPeek, onPeek: setPeek }}
+        review={() => setPeek(null)}
+        onReflected={() => {}}
+        onNext={() => {}}
+      />
+    );
+  }
+
   return (
     <Round
       key={id}
       api={api}
       id={id}
-      progress={lesson ? { done: outcomes.length, total } : undefined}
+      progress={lesson ? { done: outcomes.length, total, marks, at: null, canPeek, onPeek: setPeek } : undefined}
       onReflected={(o) => setOutcomes([...outcomes, o])}
       onNext={(to) => setMoved({ from: exerciseId, to })}
       onFinish={lesson ? (where) => {
@@ -112,14 +134,19 @@ export function ExercisePlayer({ api, exerciseId, lesson, homeHref }: { api: Pla
 }
 
 /** One exercise from start to finish: the task, the exercise, feedback, the reflection, and on to the next. */
-function Round({ api, id, progress, onReflected, onNext, onFinish }: {
-  api: PlayerApi; id: string; progress?: { done: number; total: number };
+function Round({ api, id, progress, review, onReflected, onNext, onFinish }: {
+  api: PlayerApi; id: string;
+  /** `at` is the earlier exercise being looked at again, if any. */
+  progress?: { done: number; total: number; marks: ("first" | "again")[]; at: number | null; canPeek: (i: number) => boolean; onPeek: (i: number | null) => void };
+  /** Set when this is an earlier exercise shown again: goes back to where the student was. */
+  review?: () => void;
   onReflected: (o: Outcome) => void; onNext: (exerciseId: string) => void; onFinish?: (where: Where) => void;
 }) {
   const [ex, setEx] = useState<Loaded | null>(null);
   const [graph, setGraph] = useState<Graph | null>(null);
-  const [pick, setPick] = useState<string | null>(null);
   const [tried, setTried] = useState<string[]>([]);
+  const [look, setLook] = useState<string[]>([]);
+  const [answer, setAnswer] = useState<Answer | null>(null);
   const [wrong, setWrong] = useState<Wrong | null>(null);
   const [right, setRight] = useState<Right | null>(null);
   const [done, setDone] = useState<Reflected | null>(null);
@@ -127,7 +154,7 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
   const [error, setError] = useState<string | null>(null);
   const [reflection, setReflection] = useState("");
   const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState<string | null>(null);
+  const [reply, setReply] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   const [handedOn, setHandedOn] = useState(false);
@@ -141,6 +168,8 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
         setEx(loaded);
         setGraph(loaded.lastSubmitted ?? loaded.graph);
         setTried(loaded.tried);
+        setLook(loaded.look);
+        setAnswer(loaded.answer);
       },
       (e) => live && setError(message(e)),
     );
@@ -161,29 +190,39 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
     }
   }, []);
 
-  if (!ex || (!graph && !ex.statements)) return error ? <div className="sx sx-card sx-loading">{error}</div> : <ExerciseSkeleton />;
+  if (!ex || (!graph && !ex.statements && !ex.spot)) return error ? <div className="sx sx-card sx-loading">{error}</div> : <ExerciseSkeleton />;
 
+  // Sentences, charts, groups and code are answered by tapping the part itself; there is no Check button.
+  const taps = !!ex.statements || !!ex.spot;
   const solved = ex.status === "solved" || !!right;
-  const reflected = !!done || (ex.status === "solved" && !ex.needsReflection);
+  // A tapped exercise missed twice ends with the answer shown. No reason is asked for after that.
+  const shown = ex.status === "shown" || !!wrong?.shown;
+  const reflected = shown || !!done || (ex.status === "solved" && !ex.needsReflection);
   const attempts = done ? ex.attempts : (right?.attempt ?? wrong?.attempt ?? ex.attempts);
   const brokenStep = !solved && wrong?.brokenStep ? wrong.brokenStep.number : null;
   // The exercise that closes a lesson ends on the finish screen instead of opening another.
-  const last = !!progress && !!onFinish && progress.done + (reflected ? 0 : 1) >= progress.total;
-  const changed = ex.statements ? !!pick : JSON.stringify(graph?.edges) !== JSON.stringify(ex.graph?.edges) || JSON.stringify(graph?.vertices.map((v) => v.value)) !== JSON.stringify(ex.graph?.vertices.map((v) => v.value));
+  const last = !review && !!progress && !!onFinish && progress.done + (reflected ? 0 : 1) >= progress.total;
+  const changed = JSON.stringify(graph?.edges) !== JSON.stringify(ex.graph?.edges) || JSON.stringify(graph?.vertices.map((v) => v.value)) !== JSON.stringify(ex.graph?.vertices.map((v) => v.value));
 
-  const check = () =>
+  const check = (pick?: string) =>
     run(async () => {
-      const answer = ex.statements ? (pick ? { pick } : null) : graph;
-      if (!answer) return;
-      const result = await api.submit(ex.exerciseId, ex.learnerCode, answer);
+      const given = pick ? { pick } : graph;
+      if (!given) return;
+      const result = await api.submit(ex.exerciseId, ex.learnerCode, given);
       if (!result.correct && pick) {
         setTried((t) => [...t, pick]);
-        setPick(null);
+        setLook(result.look);
       }
       if (result.correct) {
         setRight(result);
         setWrong(null);
-        api.note?.(`The student ${ex.statements ? "found the false sentence" : "fixed the diagram"} on attempt ${result.attempt} (${ex.concept.title}). They are now writing their one-sentence reflection in the panel.`);
+        if (pick) setAnswer({ id: pick, whatWasWrong: result.whatWasWrong, fix: result.fix });
+        api.note?.(`The student ${taps ? "found what was changed" : "fixed the diagram"} on attempt ${result.attempt} (${ex.concept.title}). They are now writing their one-sentence reflection in the panel.`);
+      } else if (result.shown) {
+        setWrong(result);
+        setAnswer(result.shown);
+        onReflected({ title: ex.concept.title, attempts: result.attempt, clearReason: false, shown: true, id: ex.exerciseId });
+        api.note?.(`The student missed twice on "${ex.concept.title}", so the panel showed the answer: ${result.shown.whatWasWrong} The same idea comes back later.`);
       } else {
         setWrong(result);
         // A wrong attempt opens the checklist, with the step that broke marked.
@@ -200,9 +239,9 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
     // Text that isn't an answer comes back as an error, and the box stays open for a real one.
     run(async () => {
       const result = await api.reflect(ex.exerciseId, ex.learnerCode, reflection);
-      onReflected({ title: ex.concept.title, attempts: right?.attempt ?? ex.attempts, clearReason: result.clearReason });
+      onReflected({ title: ex.concept.title, attempts: right?.attempt ?? ex.attempts, clearReason: result.clearReason, id: ex.exerciseId });
       setDone(result);
-      api.note?.(`The student wrote their reflection: "${reflection.trim()}".${result.clearReason ? "" : " It gave no clear reason, so the same idea comes back once more."} Feedback shown: ${result.feedback} Next up: ${result.next.title}, level ${result.next.level}.`);
+      api.note?.(`The student wrote their reflection: "${reflection.trim()}".${result.clearReason ? "" : " It wasn't the reason, so the same idea comes back later."} Feedback shown: ${result.feedback} Next up: ${result.next.title}, level ${result.next.level}.`);
     });
   };
 
@@ -225,26 +264,37 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
     setAsking(true);
     setError(null);
     api.explain(ex.exerciseId, ex.learnerCode, question).then(
-      (r) => setAnswer(r.answer),
+      (r) => setReply(r.answer),
       (err) => setError(message(err)),
     ).finally(() => setAsking(false));
   };
 
   const at = progress ? Math.min(progress.total, progress.done + (reflected ? 0 : 1)) : 0;
-  const state = reflected ? "done" : solved ? "right" : wrong ? "wrong" : "idle";
+  const state = shown ? "shown" : reflected ? "done" : solved ? "right" : wrong ? "wrong" : "idle";
 
   return (
     <div className={`sx sx-card sx-player${progress ? " sx-lesson" : ""}`}>
       {progress && (
         <div className="sx-track" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done} aria-label={`Exercise ${at} of ${progress.total}`}>
-          {Array.from({ length: progress.total }, (_, i) => (
-            <i key={i} className={i < progress.done ? "sx-seg-done" : i === progress.done && !reflected ? "sx-seg-now" : undefined} />
-          ))}
+          {Array.from({ length: progress.total }, (_, i) => {
+            const now = progress.at === null ? i === progress.done && !reflected : i === progress.at;
+            const cls = `${i < progress.done ? `sx-seg-done sx-seg-${progress.marks[i]}` : ""}${now ? " sx-seg-now" : ""}`;
+            if (i < progress.done && progress.canPeek(i)) {
+              return <i key={i} role="button" tabIndex={0} title="Look at this one again" className={`${cls} sx-seg-link`}
+                onClick={() => progress.onPeek(i === progress.at ? null : i)} onKeyDown={(e) => e.key === "Enter" && progress.onPeek(i === progress.at ? null : i)} />;
+            }
+            // The exercise the student is on: from a look back, it leads back here.
+            if (i === progress.done && progress.at !== null) {
+              return <i key={i} role="button" tabIndex={0} title="Back to where you were" className={`${cls} sx-seg-link sx-seg-here`}
+                onClick={() => progress.onPeek(null)} onKeyDown={(e) => e.key === "Enter" && progress.onPeek(null)} />;
+            }
+            return <i key={i} className={cls || undefined} />;
+          })}
         </div>
       )}
 
       <header className="sx-head">
-        <p className="sx-eyebrow">{ex.concept.title}</p>
+        <p className="sx-eyebrow">{ex.concept.title}{!ex.reviewed && <span className="sx-tag" title="Made from your own material. No lecturer has checked these exercises.">Not reviewed</span>}</p>
         <span className={`sx-level sx-level-${ex.level}`} title={LEVELS[ex.level]} aria-label={`Difficulty: ${LEVELS[ex.level]}`}>
           {Array.from({ length: ex.level }, (_, n) => <i key={n} />)}
         </span>
@@ -255,20 +305,26 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
         <ul className="sx-statements">
           {ex.statements.map((st, i) => {
             const out = tried.includes(st.id);
-            const found = solved && pick === st.id;
+            const found = answer?.id === st.id;
             return (
               <li key={st.id}>
-                <button type="button" disabled={solved || out || busy} aria-pressed={pick === st.id}
-                  className={`sx-statement${pick === st.id ? " sx-picked" : ""}${out ? " sx-tried" : ""}${found ? " sx-found" : ""}`}
-                  onClick={() => setPick(pick === st.id ? null : st.id)}>
+                <button type="button" disabled={solved || shown || out || busy}
+                  className={`sx-statement${out ? " sx-tried" : ""}${found ? " sx-found" : ""}`}
+                  onClick={() => check(st.id)}>
                   <span className="sx-letter">{String.fromCharCode(65 + i)}</span>
                   <span>{st.text}</span>
-                  {out && <span className="sx-muted">as in the lecture</span>}
+                  {out && !found && <span className="sx-muted">as in the lecture</span>}
                 </button>
               </li>
             );
           })}
         </ul>
+      )}
+
+      {ex.spot && (
+        <div className="sx-spot">
+          <Spot view={ex.spot} tried={tried} look={look} answer={answer} busy={busy} onTap={check} />
+        </div>
       )}
 
       {graph && (
@@ -286,7 +342,7 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
         </div>
       )}
 
-      {!solved && (
+      {!solved && !shown && (
         <div className="sx-help">
           {ex.kind === "diagram" && (
             <button type="button" className="sx-link" aria-expanded={checklist} onClick={() => setChecklist(!checklist)}>
@@ -311,29 +367,51 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
       {!solved && api.explain && askOpen && (
         <form className="sx-ask" onSubmit={ask}>
           <input value={question} maxLength={600} autoFocus onChange={(e) => setQuestion(e.target.value)} placeholder="Ask about this exercise" aria-label="Ask about this exercise" />
-          <button type="submit" className="sx-chip" disabled={asking || !question.trim()}>{asking ? "…" : "Ask"}</button>
-          {answer && <p className="sx-answer">{answer}</p>}
+          <button type="submit" className="sx-chip" disabled={asking || !question.trim()}>Ask</button>
+          {asking ? <p className="sx-answer sx-typing" role="status" aria-label="Thinking"><i /><i /><i /></p> : reply && <p className="sx-answer">{reply}</p>}
         </form>
       )}
 
       {error && <p className="sx-error" role="alert">{error}</p>}
 
       {/* The bar at the bottom: one button, and the feedback slides up into it. */}
-      <div className={`sx-foot sx-foot-${state}`} key={state}>
+      <div className={`sx-foot sx-foot-${state}${taps ? " sx-foot-taps" : ""}${state === "done" && done ? ` sx-judged-${done.verdict}` : ""}`} key={state}>
         {state === "wrong" && wrong && (
           <div className="sx-verdict" role="status">
-            <b>{ex.statements ? "Not that one" : "Not quite"}</b>
+            <b>{taps ? "Try once more" : "Not quite"}</b>
             <p>{wrong.hint}</p>
           </div>
         )}
 
-        {(state === "idle" || state === "wrong") && (
+        {state === "idle" && taps && <p className="sx-muted sx-foot-tip">{busy ? "Checking…" : "Tap the one that was changed."}</p>}
+
+        {(state === "idle" || state === "wrong") && !taps && (
           <div className="sx-foot-row">
-            {!ex.statements && changed ? <button type="button" className="sx-link" disabled={busy} onClick={() => setGraph(ex.graph)}>Start over</button> : <span />}
-            <button type="button" className="sx-button sx-button-big" disabled={busy || (ex.statements ? !pick : false)} onClick={check}>
+            {changed ? <button type="button" className="sx-link" disabled={busy} onClick={() => setGraph(ex.graph)}>Start over</button> : <span />}
+            <button type="button" className="sx-button sx-button-big" disabled={busy} onClick={() => check()}>
               {busy ? "Checking…" : state === "wrong" ? "Check again" : "Check"}
             </button>
           </div>
+        )}
+
+        {state === "shown" && (
+          <>
+            <div className="sx-verdict" role="status">
+              <b>Keep learning</b>
+              {answer && <p>{answer.whatWasWrong}</p>}
+              <p className="sx-muted">This idea comes back later.</p>
+            </div>
+            {handedOn ? (
+              <p className="sx-muted">Asked for in the chat. The next exercise opens below.</p>
+            ) : (
+              <div className="sx-foot-row">
+                <span />
+                {review
+                  ? <button type="button" className="sx-button sx-button-big" onClick={review}>Back</button>
+                  : <button type="button" className="sx-button sx-button-big" disabled={busy} onClick={openNext}>{busy ? "Opening…" : last ? "Finish" : "Continue"}</button>}
+              </div>
+            )}
+          </>
         )}
 
         {state === "right" && (
@@ -342,11 +420,18 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
               <b>Correct{attempts > 1 ? "" : ", first try"}</b>
               {right && <p>{right.whatWasWrong}</p>}
               <textarea id={`r-${ex.exerciseId}`} rows={1} maxLength={600} value={reflection} onChange={(e) => setReflection(e.target.value)}
-                aria-label="Why was it wrong?" placeholder="Why was it wrong? One line" />
+                onKeyDown={(e) => {
+                  // Enter sends it; Shift+Enter is a new line.
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
+                }}
+                autoFocus disabled={busy} aria-label="Why was it wrong?" placeholder="Why was it wrong? One line" />
             </div>
             <div className="sx-foot-row">
-              <span className="sx-muted">Not sure? &ldquo;I don&rsquo;t know&rdquo; is an answer too.</span>
-              <button type="submit" className="sx-button sx-button-big" disabled={busy || !reflection.trim()}>{busy ? "…" : "Continue"}</button>
+              {busy ? <span className="sx-typing" role="status" aria-label="Reading your answer"><i /><i /><i /></span> : <span className="sx-muted">Not sure? &ldquo;I don&rsquo;t know&rdquo; is an answer too.</span>}
+              <button type="submit" className="sx-button sx-button-big" disabled={busy || !reflection.trim()}>Continue</button>
             </div>
           </form>
         )}
@@ -356,14 +441,16 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
             <div className="sx-verdict" role="status">
               <b>{done ? VERDICTS[done.verdict] : "Correct"}</b>
               {(done ? done.feedback : ex.reflectionFeedback) && <p>{done ? done.feedback : ex.reflectionFeedback}</p>}
-              {done && !done.clearReason && <p className="sx-muted">This idea comes back once more.</p>}
+              {done && !done.clearReason && <p className="sx-muted">This idea comes back later.</p>}
             </div>
             {handedOn ? (
               <p className="sx-muted">Asked for in the chat. The next exercise opens below.</p>
             ) : (
               <div className="sx-foot-row">
                 <span />
-                <button type="button" className="sx-button sx-button-big" disabled={busy} onClick={openNext}>{busy ? "Opening…" : last ? "Finish" : "Continue"}</button>
+                {review
+                  ? <button type="button" className="sx-button sx-button-big" onClick={review}>Back</button>
+                  : <button type="button" className="sx-button sx-button-big" disabled={busy} onClick={openNext}>{busy ? "Opening…" : last ? "Finish" : "Continue"}</button>}
               </div>
             )}
           </>

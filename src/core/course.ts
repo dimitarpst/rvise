@@ -18,6 +18,15 @@ export type Flow = {
   arrows: [number, number][];
 };
 
+/** Numbers from one slide, drawn as bars. */
+export type Chart = { slide: number; title: string; unit: string; bars: { label: string; value: number }[] };
+
+/** Items the lecture sorts into two or three named groups. */
+export type Groups = { slide: number; groups: { name: string; items: string[] }[] };
+
+/** A piece of code from a slide, line by line. */
+export type Code = { slide: number; language: string; lines: string[] };
+
 export type Concept = {
   id: string;
   title: string;
@@ -26,9 +35,10 @@ export type Concept = {
   summary: string;
   /**
    * How the concept is practiced: one of the hand-written diagram types, "flow" for a process drawn as
-   * boxes and arrows, or "statement" for finding the false sentence.
+   * boxes and arrows, "statement" for finding the false sentence, or one of the three where the student
+   * taps the changed part: a bar "chart", two "groups", a piece of "code".
    */
-  template: TemplateId | "statement" | "flow";
+  template: TemplateId | "statement" | "flow" | "chart" | "groups" | "code";
   /** For a concept read from an uploaded lecture: the file and the slides it is on. */
   file?: string;
   from?: number;
@@ -37,9 +47,17 @@ export type Concept = {
   statements?: Statement[];
   /** Only for the "flow" kind. */
   flow?: Flow;
+  /** Only for the "chart", "groups" and "code" kinds. */
+  chart?: Chart;
+  groups?: Groups;
+  code?: Code;
 };
 
-export type Course = { id: string; title: string; lecture: string; concepts: Concept[] };
+export type Course = {
+  id: string; title: string; lecture: string; concepts: Concept[];
+  /** Made by a student from their own material. No lecturer has reviewed what was read from it. */
+  personal?: boolean;
+};
 
 /** The preloaded demo course: the opening lecture of a discrete maths unit on graph theory. */
 export const demoCourse: Course = {

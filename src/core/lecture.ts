@@ -2,9 +2,10 @@ import * as z from "zod";
 import { allowed, courseForOwner, saveCourse } from "./accounts";
 import { Refused, step, type Via } from "./base";
 import { ask } from "./coach";
-import type { Concept, Flow, Statement } from "./course";
+import type { Chart, Code, Concept, Flow, Groups, Statement } from "./course";
 import { MAX_FLOW_STEPS, MAX_STEP_LABEL, MIN_FLOW_STEPS } from "./flow";
 import { db } from "./db";
+import { codePieces, isSpot, MAX_BAR_LABEL, MAX_BARS, MAX_CODE_LINES, MAX_GROUP_ITEM, MAX_GROUP_ITEMS, MIN_BARS, MIN_CODE_LINES, MIN_GROUP_ITEMS } from "./spot";
 import { MIN_STATEMENTS } from "./statement";
 import { TEMPLATE_IDS } from "./templates";
 
@@ -15,6 +16,21 @@ import { TEMPLATE_IDS } from "./templates";
 export type Slide = { slide: number; text: string };
 
 const MAX_PAGES = 300;
+/** How much of one file the model is given to read. */
+const MAX_READ = 120_000;
+
+const asSlides = (pages: string[]) => pages.map((t, i) => `[slide ${i + 1}]\n${t}`);
+
+/** How many slides of a file fit in what the model reads. A long file is read from the start, up to here. */
+export function slidesRead(pages: string[]): number {
+  let used = 0, n = 0;
+  for (const slide of asSlides(pages)) {
+    used += slide.length + 2;
+    if (used > MAX_READ + 2) break;
+    n++;
+  }
+  return n;
+}
 const MAX_FILES = 12;
 
 /** The text of each page of a PDF. */
@@ -129,6 +145,9 @@ const Proposed = z.object({
     kind: z.string(),
     statements: z.array(z.object({ slide: z.number().int(), right: z.string(), wrong: z.string(), why: z.string() })).default([]),
     flow: z.object({ slide: z.number().int(), steps: z.array(z.string()), arrows: z.array(z.tuple([z.number().int(), z.number().int()])) }).nullish(),
+    chart: z.object({ slide: z.number().int(), title: z.string().default(""), unit: z.string().default(""), bars: z.array(z.object({ label: z.string(), value: z.number() })) }).nullish(),
+    groups: z.object({ slide: z.number().int(), groups: z.array(z.object({ name: z.string(), items: z.array(z.string()) })) }).nullish(),
+    code: z.object({ slide: z.number().int(), language: z.string().default(""), code: z.string() }).nullish(),
   })).max(20),
 });
 
@@ -172,6 +191,56 @@ export function flowFrom(raw: { slide: number; steps: string[]; arrows: [number,
   return { slide: raw.slide >= from && raw.slide <= to ? raw.slide : from, steps, arrows };
 }
 
+const tidy = (x: string) => x.trim().replace(/\s+/g, " ");
+const onSlide = (text: string, near: string) => near.toLowerCase().includes(text.toLowerCase()) || groundedIn(text, near) >= 0.5;
+const slideIn = (slide: number, from: number, to: number) => (slide >= from && slide <= to ? slide : from);
+
+/** A bar chart the model proposed, if it holds up: a few distinct bars whose labels and numbers are on the slides. */
+export function chartFrom(raw: { slide: number; title: string; unit: string; bars: { label: string; value: number }[] }, near: string, from: number, to: number): Chart | string {
+  const bars = raw.bars.map((b) => ({ label: tidy(b.label), value: b.value }));
+  if (bars.length < MIN_BARS || bars.length > MAX_BARS) return `a chart needs ${MIN_BARS} to ${MAX_BARS} bars`;
+  if (bars.some((b) => b.label.length < 1 || b.label.length > MAX_BAR_LABEL)) return "a bar's name is too long";
+  if (new Set(bars.map((b) => b.label.toLowerCase())).size !== bars.length) return "two bars have the same name";
+  if (bars.some((b) => !Number.isFinite(b.value))) return "a bar has no number";
+  if (new Set(bars.map((b) => b.value)).size !== bars.length) return "two bars have the same number";
+  // A number counts as on the slide when its digits stand there on their own, with a point or a comma for decimals.
+  const digits = near.replace(/(\d),(\d)/g, "$1.$2");
+  const there = (v: number) => new RegExp(`(^|[^\\d.])${String(Math.abs(v)).replace(".", "\\.")}(?![\\d]|\\.\\d)`).test(digits);
+  if (bars.some((b) => !there(b.value))) return "a number can't be found on the slide";
+  if (bars.some((b) => !onSlide(b.label, near))) return "a bar's name can't be found on the slide";
+  return { slide: slideIn(raw.slide, from, to), title: tidy(raw.title).slice(0, 60), unit: raw.unit.trim().slice(0, 6), bars };
+}
+
+/** Groups the model proposed, if they hold up: two or three named groups of distinct items that are on the slides. */
+export function groupsFrom(raw: { slide: number; groups: { name: string; items: string[] }[] }, near: string, from: number, to: number): Groups | string {
+  const groups = raw.groups.map((g) => ({ name: tidy(g.name), items: g.items.map(tidy) }));
+  if (groups.length < 2 || groups.length > 3) return "it needs two or three groups";
+  if (groups.some((g) => g.name.length < 2 || g.name.length > MAX_GROUP_ITEM)) return "a group's name is too long";
+  if (new Set(groups.map((g) => g.name.toLowerCase())).size !== groups.length) return "two groups have the same name";
+  const items = groups.flatMap((g) => g.items);
+  if (items.length < MIN_GROUP_ITEMS || items.length > MAX_GROUP_ITEMS) return `it needs ${MIN_GROUP_ITEMS} to ${MAX_GROUP_ITEMS} items`;
+  if (groups.some((g) => !g.items.length) || !groups.some((g) => g.items.length > 1)) return "a group is empty";
+  if (items.some((x) => x.length < 2 || x.length > MAX_GROUP_ITEM)) return "an item is too long";
+  if (new Set(items.map((x) => x.toLowerCase())).size !== items.length) return "an item is there twice";
+  if (items.some((x) => !onSlide(x, near))) return "an item can't be found on the slide";
+  return { slide: slideIn(raw.slide, from, to), groups };
+}
+
+/** Code the model copied from a slide, if it holds up: a few lines that are all on the slide, with something in them that can be swapped. */
+export function codeFrom(raw: { slide: number; language: string; code: string }, near: string, from: number, to: number): Code | string {
+  const lines = raw.code.replace(/\r/g, "").replace(/\t/g, "    ").split("\n").map((l) => l.trimEnd());
+  while (lines.length && !lines[0].trim()) lines.shift();
+  while (lines.length && !lines.at(-1)!.trim()) lines.pop();
+  if (lines.length < MIN_CODE_LINES || lines.length > MAX_CODE_LINES) return `code needs ${MIN_CODE_LINES} to ${MAX_CODE_LINES} lines`;
+  if (lines.some((l) => l.length > 72)) return "a line of code is too long";
+  // A PDF keeps the characters of code but not its spacing, so the comparison ignores spacing.
+  const squeezed = near.replace(/\s+/g, "");
+  if (lines.some((l) => l.trim() && !squeezed.includes(l.replace(/\s+/g, "")))) return "a line of code can't be found on the slide";
+  const code = { slide: slideIn(raw.slide, from, to), language: raw.language.trim().toLowerCase().slice(0, 20), lines };
+  if (!codePieces(code).swaps.length) return "nothing in the code can be swapped";
+  return code;
+}
+
 const slug = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "concept";
 
 /**
@@ -211,6 +280,21 @@ export function conceptsFrom(raw: string, pages: string[], file: string, taken: 
       }
       dropped.push(`"${p.title}": no diagram (${flow}).`);
     }
+    const near = pages.slice(from - 1, to).join(" ");
+    const tapped =
+      p.kind === "chart" && p.chart ? { chart: chartFrom(p.chart, near, from, to) }
+        : p.kind === "groups" && p.groups ? { groups: groupsFrom(p.groups, near, from, to) }
+          : p.kind === "code" && p.code ? { code: codeFrom(p.code, near, from, to) }
+            : null;
+    if (tapped && isSpot(p.kind)) {
+      const made = Object.values(tapped)[0];
+      if (typeof made !== "string") {
+        ids.add(id);
+        concepts.push({ ...base, template: p.kind, ...tapped } as Concept);
+        continue;
+      }
+      dropped.push(`"${p.title}": no ${p.kind} exercise (${made}).`);
+    }
     const seen = new Set<string>();
     const statements: Statement[] = [];
     for (const s of p.statements) {
@@ -237,7 +321,7 @@ export function conceptsFrom(raw: string, pages: string[], file: string, taken: 
 
 const PROMPT = `You turn the slides of one university lecture into study material. Reply with one JSON object and nothing else.
 
-{"concepts":[{"title":"...","summary":"...","from":3,"to":5,"kind":"statement","flow":null,"statements":[{"slide":4,"right":"...","wrong":"...","why":"..."}]}]}
+{"concepts":[{"title":"...","summary":"...","from":3,"to":5,"kind":"statement","flow":null,"chart":null,"groups":null,"code":null,"statements":[{"slide":4,"right":"...","wrong":"...","why":"..."}]}]}
 
 - Pick the 4 to 8 most important concepts of the lecture, in lecture order. "from" and "to" are the first and last slide that cover the concept.
 - "summary" is one sentence: the rule a student has to know.
@@ -245,6 +329,10 @@ const PROMPT = `You turn the slides of one university lecture into study materia
   "degree" (degree of a vertex in a graph, loops count twice), "complement" (complement of a simple graph), "bipartite" (complete bipartite graphs),
   "hypercube" (hypercube graphs on binary strings), "tournament" (tournaments as orientations of complete graphs). Use each of these at most once. For these, leave "statements" empty.
 - "kind" is "flow" when the slides present the concept as a process, a cycle, a pipeline, a funnel or stages in a fixed order, or walk through an example turn by turn (who does what, and what happens next), with ${MIN_FLOW_STEPS} to ${MAX_FLOW_STEPS} steps. Then give "flow": {"slide":4,"steps":["Step one","Step two"],"arrows":[[0,1],[1,2]]}. Prefer a flow over statements whenever the slides support one: a diagram is the better exercise. Each step is a name of at most ${MAX_STEP_LABEL} characters taken from the slide. An arrow [a,b] means step a leads to step b (positions in "steps", from 0). For a cycle, add the arrow from the last step back to the first. Also give "statements" for it, as a fallback.
+- "kind" is "chart" when a slide gives ${MIN_BARS} to ${MAX_BARS} numbers that are compared with each other (results of a study, a ranking, shares, before and after). Then give "chart": {"slide":4,"title":"What is measured","unit":"%","bars":[{"label":"Group A","value":48},{"label":"Group B","value":-17}]}. Every number and every label must be on the slide as written; "value" is the plain number, negative if the slide says it went down. Labels have at most ${MAX_BAR_LABEL} characters. Also give "statements" for it, as a fallback.
+- "kind" is "groups" when a slide sorts things into two or three named groups (types, pros and cons, does and doesn't, two approaches compared). Then give "groups": {"slide":4,"groups":[{"name":"Group one","items":["...","..."]},{"name":"Group two","items":["...","..."]}]} with ${MIN_GROUP_ITEMS} to ${MAX_GROUP_ITEMS} items in all, each a short name of at most ${MAX_GROUP_ITEM} characters taken from the slide, each belonging to exactly one group. Also give "statements" for it, as a fallback.
+- "kind" is "code" when a slide shows a piece of code or pseudocode of ${MIN_CODE_LINES} to ${MAX_CODE_LINES} lines that the concept is about. Then give "code": {"slide":4,"language":"python","code":"line one\nline two"}, copied from the slide character for character, with its line breaks and indentation put back. Also give "statements" for it, as a fallback.
+- Check every concept for these before settling on "statement": numbers that are set against each other make a chart, things listed under two or three headings make groups, a process makes a flow, code makes code. A tapped or drawn exercise is better than sentences, so use one wherever the slide supports it; a lecture that reports results in numbers should get at least one chart. A bar label is a short name, in the slide's own words, for what its number measures. Never make up a number, an item or a line that is not on the slide.
 - For "statement" concepts give 5 or 6 statements. "right" is one claim the slide itself makes, as a full sentence that can be understood on its own, using the slide's own terms. No sentence about an example's specific labels.
 - "wrong" is the same sentence with exactly one thing changed (a number, a word, a direction, "at least" for "at most") so that it clearly contradicts the lecture. Keep the rest word for word. It must not be obviously absurd.
 - "why" is one sentence saying what the lecture says instead.
@@ -256,14 +344,14 @@ export function proposeConcepts(via: Via, userId: string, courseId: string, file
     const owned = courseForOwner(userId, courseId);
     const pages = (db().prepare("SELECT text FROM slides WHERE course_id = ? AND file = ? ORDER BY page").all(courseId, file) as { text: string }[]).map((r) => r.text);
     if (!pages.length) throw new Refused("Upload that lecture file first.");
-    const slides = pages.map((t, i) => `[slide ${i + 1}]\n${t}`).join("\n\n").slice(0, 120_000);
+    const slides = asSlides(pages).join("\n\n").slice(0, MAX_READ);
     const raw = await ask(PROMPT, slides, 8000, 120_000);
     if (!raw) throw new Refused("The model that reads lectures isn't answering right now. Try again in a minute.");
     const kept = owned.course.concepts.filter((k) => k.file !== file);
     const { concepts, dropped } = conceptsFrom(raw, pages, file, kept.map((k) => k.id));
     if (!concepts.length) throw new Refused("Nothing usable could be read from that lecture. Try again, or try another file.");
     await saveCourse(via, userId, courseId, { concepts: [...kept, ...concepts] });
-    return { added: concepts.map((k) => ({ title: k.title, source: k.source, kind: k.template === "statement" ? "sentences" : "diagram" })), dropped };
+    return { added: concepts.map((k) => ({ title: k.title, source: k.source, kind: k.template === "statement" ? "sentences" : isSpot(k.template) ? k.template : "diagram" })), dropped, read: { slides: slidesRead(pages), of: pages.length } };
   });
 }
 

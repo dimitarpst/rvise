@@ -5,6 +5,7 @@ import { ClassReport } from "@/components/app/ClassReport";
 import { LineSkeleton, ReportSkeleton } from "@/components/app/skeletons";
 import { app } from "@/config/app";
 import { classOverview, defaultCourse } from "@/core/service";
+import { Stage, Title } from "@/components/app/motion";
 
 export const metadata: Metadata = { title: `Class view · ${app.displayName}` };
 export const dynamic = "force-dynamic";
@@ -15,10 +16,10 @@ const demo = cache(() => classOverview("web", defaultCourse()));
 // The class view of the open demo course, which anyone may look at. A lecturer's own course is under /teach.
 export default function ClassView() {
   return (
-    <main className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-8 sm:py-10">
+    <Stage className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-8 sm:py-10">
       <div className="grid gap-1">
         <p className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">Open demo course</p>
-        <h1 className="text-3xl font-bold tracking-tight">Where the class goes wrong</h1>
+        <Title text="Where the class goes wrong" />
         <Suspense fallback={<LineSkeleton className="mt-1 w-96" />}>
           <Totals />
         </Suspense>
@@ -29,7 +30,7 @@ export default function ClassView() {
       <p className="text-sm text-muted-foreground">
         Every step the system takes is logged. <Link href="/log" className="underline">See the step log</Link>
       </p>
-    </main>
+    </Stage>
   );
 }
 

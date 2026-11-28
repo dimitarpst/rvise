@@ -16,7 +16,9 @@ import { app } from "@/config/app";
 import { courseForOwner, owns } from "@/core/accounts";
 import { lectureFiles } from "@/core/lecture";
 import { classOverview } from "@/core/service";
+import { isSpot } from "@/core/spot";
 import { MIN_STATEMENTS } from "@/core/statement";
+import { Reveal, Stage } from "@/components/app/motion";
 
 export const metadata: Metadata = { title: `Course · ${app.displayName}` };
 
@@ -44,7 +46,7 @@ export default async function CoursePage({ params }: PageProps<"/teach/[courseId
   if (!owns(user.id, courseId)) notFound();
   const who: Who = { userId: user.id, learner: user.learner, courseId };
   return (
-    <main className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-8 sm:py-10">
+    <Stage className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-8 sm:py-10">
       <Suspense fallback={<TitleSkeleton />}>
         <Heading {...who} />
       </Suspense>
@@ -54,14 +56,14 @@ export default async function CoursePage({ params }: PageProps<"/teach/[courseId
       <Suspense fallback={<TabsSkeleton />}>
         <Sections {...who} />
       </Suspense>
-    </main>
+    </Stage>
   );
 }
 
 async function Heading({ userId, learner, courseId }: Who) {
   const { c, published, concepts } = await load(userId, learner, courseId);
   return (
-    <div className="flex flex-wrap items-start justify-between gap-4">
+    <Reveal className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
         <Link href="/teach" className="text-sm text-muted-foreground underline">Courses</Link>
         <h1 className="mt-1 flex flex-wrap items-center gap-3 text-3xl font-bold tracking-tight">
@@ -70,7 +72,7 @@ async function Heading({ userId, learner, courseId }: Who) {
         </h1>
       </div>
       <CourseControls courseId={courseId} title={c.title} published={published} ready={concepts.length > 0} students={c.students} />
-    </div>
+    </Reveal>
   );
 }
 
@@ -118,6 +120,7 @@ async function Sections({ userId, learner, courseId }: Who) {
   // The tab a lecturer needs now: upload first, then review, then the class.
   const tab = !files.length ? "lecture" : !published || !attempted ? "practice" : "class";
   return (
+    <Reveal>
     <Tabs defaultValue={tab} className="gap-5">
       <TabsList className="h-auto rounded-full p-1">
         <TabsTrigger value="lecture" className="rounded-full px-4 py-1.5">Lecture</TabsTrigger>
@@ -144,7 +147,7 @@ async function Sections({ userId, learner, courseId }: Who) {
               <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-2 font-semibold">
                   {k.title}
-                  <Badge variant="secondary">{k.template === "statement" ? `${k.statements?.length ?? 0} sentences` : "Diagram"}</Badge>
+                  <Badge variant="secondary">{k.template === "statement" ? `${k.statements?.length ?? 0} sentences` : k.template === "chart" ? "Chart" : k.template === "groups" ? "Groups" : k.template === "code" ? "Code" : "Diagram"}</Badge>
                 </p>
                 <p className="text-sm text-muted-foreground">{[k.file, k.source].filter(Boolean).join(", ")}</p>
               </div>
@@ -158,10 +161,28 @@ async function Sections({ userId, learner, courseId }: Who) {
                   <p>{k.flow.arrows.map(([a, b]) => `${k.flow!.steps[a]} → ${k.flow!.steps[b]}`).join("  ·  ")}</p>
                 </div>
               )}
-              {k.template !== "statement" && k.template !== "flow" && (
+              {k.chart && (
+                <div className="grid gap-1 rounded-2xl bg-secondary p-3 text-sm">
+                  <p className="font-mono text-xs text-muted-foreground">slide {k.chart.slide} · drawn as bars, one bar changed</p>
+                  <p>{k.chart.bars.map((b) => `${b.label}: ${b.value}${k.chart!.unit}`).join("  ·  ")}</p>
+                </div>
+              )}
+              {k.groups && (
+                <div className="grid gap-1 rounded-2xl bg-secondary p-3 text-sm">
+                  <p className="font-mono text-xs text-muted-foreground">slide {k.groups.slide} · shown as groups, one item moved</p>
+                  {k.groups.groups.map((g) => <p key={g.name}><b>{g.name}:</b> {g.items.join(", ")}</p>)}
+                </div>
+              )}
+              {k.code && (
+                <div className="grid gap-1 rounded-2xl bg-secondary p-3 text-sm">
+                  <p className="font-mono text-xs text-muted-foreground">slide {k.code.slide} · {k.code.language || "code"}, one token swapped</p>
+                  <pre className="overflow-x-auto font-mono text-xs">{k.code.lines.join("\n")}</pre>
+                </div>
+              )}
+              {k.template !== "statement" && k.template !== "flow" && !isSpot(k.template) && (
                 <p className="text-sm text-muted-foreground">Diagrams for this concept are generated and checked by code. There is nothing to review.</p>
               )}
-              {k.statements && (
+              {k.statements && k.template === "statement" && (
                 <ul className="grid gap-2">
                   {k.statements.map((s) => (
                     <li key={s.id} className="grid gap-1 rounded-2xl bg-secondary p-3 text-sm sm:grid-cols-[auto_1fr_auto] sm:gap-3">
@@ -193,6 +214,7 @@ async function Sections({ userId, learner, courseId }: Who) {
         )}
       </TabsContent>
     </Tabs>
+    </Reveal>
   );
 }
 

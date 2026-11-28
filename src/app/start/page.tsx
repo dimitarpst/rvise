@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { chooseRole } from "@/app/account-actions";
 import { currentUser } from "@/auth";
 import { app } from "@/config/app";
+import { Stage, Title } from "@/components/app/motion";
 
 export const metadata: Metadata = { title: `Welcome · ${app.displayName}` };
 
@@ -17,9 +18,9 @@ export default async function Start({ searchParams }: PageProps<"/start">) {
   if (!user) redirect("/signin");
   if (user.role) redirect("/home");
   return (
-    <main className="mx-auto grid w-full max-w-2xl gap-6 px-4 py-10">
+    <Stage className="mx-auto grid w-full max-w-2xl gap-6 px-4 py-10">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Welcome, {user.name}</h1>
+        <Title text={`Welcome, ${user.name}`} />
         <p className="mt-1 text-muted-foreground">One question, then you are in.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -32,6 +33,6 @@ export default async function Start({ searchParams }: PageProps<"/start">) {
           </form>
         ))}
       </div>
-    </main>
+    </Stage>
   );
 }
