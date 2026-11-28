@@ -207,6 +207,11 @@ describe("playing a tapped exercise", () => {
 
     // Shown is not solved: no credit, no reason asked, and the same idea once more.
     expect((await getProgress("web", learner, courseId)).concepts.find((k) => k.conceptId === "what-helps")).toMatchObject({ solved: 0, firstTry: 0 });
+    // Not straight away: the other concept comes in between, and then it is back.
+    const between = await nextExercise("web", learner, courseId);
+    expect(between.concept.conceptId).not.toBe("what-helps");
+    await submitFix("web", between.exerciseId, learner, { pick: plantedOf(between.exerciseId).id });
+    await submitReflection("web", between.exerciseId, learner, "The lecture gives the other number there, so the slide was changed.");
     const again = await nextExercise("web", learner, courseId);
     expect(again.exerciseId).not.toBe(ex.exerciseId);
     expect(again.concept.conceptId).toBe("what-helps");

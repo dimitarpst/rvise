@@ -265,19 +265,25 @@ function choose(code: string, c: Course, wanted?: string): { conceptId: string; 
       };
     }
   }
-  if (last && last.reflection_clear === 0) {
-    // Fixed, but without a clear reason: the same idea once more before moving on. One repeat, not a loop.
-    const before = rows.filter((r) => r.concept_id === last.concept_id).at(-2);
-    if (!before || before.reflection_clear !== 0) {
-      const spec = JSON.parse(last.spec) as ExerciseSpec;
-      return {
-        conceptId: last.concept_id, level: spec.level,
-        why: last.status === "shown" ? "The last one had to be shown to you, so here is the same idea once more." : "You fixed the last one, but the reason wasn't clear yet, so here is the same idea once more.",
-      };
-    }
-  }
+  // An idea whose reason wasn't there (or that had to be shown) comes back once, but not straight away:
+  // the student gets another concept in between, so a lesson never shows the same thing twice in a row.
+  const owed = (r: ExerciseRow | undefined): r is ExerciseRow => {
+    if (!r || r.reflection_clear !== 0) return false;
+    const same = rows.filter((x) => x.concept_id === r.concept_id);
+    // Only if nothing of this concept came after it, and it isn't itself already the repeat.
+    return same.at(-1) === r && same.at(-2)?.reflection_clear !== 0;
+  };
+  const back = (r: ExerciseRow) => ({
+    conceptId: r.concept_id, level: (JSON.parse(r.spec) as ExerciseSpec).level,
+    why: r.status === "shown" ? "This one had to be shown to you, so here is the same idea once more." : "You solved this one, but the reason wasn't there yet, so here is the same idea once more.",
+  });
+  const earlier = rows.at(-2);
+  if (last && owed(earlier) && earlier.concept_id !== last.concept_id) return back(earlier);
+  // A course with a single concept has nothing to put in between.
+  if (owed(last) && c.concepts.length === 1) return back(last);
   const weakest = [...progress.concepts].sort((a, b) => a.mastery - b.mastery || a.solved - b.solved)[0];
-  const next = weakest.conceptId === last?.concept_id && progress.concepts.length > 1 && weakest.solved > 0
+  // Never the concept the student was just on, when there is another one to give.
+  const next = weakest.conceptId === last?.concept_id && progress.concepts.length > 1
     ? [...progress.concepts].filter((x) => x.conceptId !== last.concept_id).sort((a, b) => a.mastery - b.mastery || a.solved - b.solved)[0]
     : weakest;
   return {
@@ -504,7 +510,7 @@ const verdictOf = (r: Pick<ExerciseRow, "reflection" | "reflection_clear" | "ref
  * Takes the one-sentence reason that closes an exercise, and has it judged. The student has to answer:
  * nothing, or gibberish, is sent back. An honest "I don't know" is accepted and recorded as that. Any real
  * sentence is kept and graded: a right reason (yes), a partly right one (maybe), or not the reason (no).
- * After "no" or "I don't know" the same idea comes back once more, and the lecturer sees the counts.
+ * After "no" or "I don't know" the same idea comes back once more, later in the lesson, and the lecturer sees the counts.
  */
 export function submitReflection(via: Via, exerciseId: string, learnerCode: string, text: string) {
   return step(via, "submit_reflection", { learner: learnerCode, exerciseId, input: { text } }, async () => {

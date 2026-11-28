@@ -99,6 +99,8 @@ export function GraphCanvas(props: {
     setSelected(null);
   };
   const addEdge = (from: string, to: string) => {
+    // A process has one arrow from a step to another, never two. (A graph of vertices may have parallel edges.)
+    if (graph.vertices.some(boxed) && (from === to || graph.edges.some((e) => e.from === from && e.to === to))) return;
     const used = new Set(graph.edges.map((e) => e.id));
     let n = 1;
     while (used.has(`e${n}`)) n++;
