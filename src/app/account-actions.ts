@@ -25,7 +25,9 @@ async function me() {
 }
 
 // After signing in from a course's join page, the student goes back there and is joined.
-const afterJoin = (next?: string) => (next && /^\/join\/[A-Za-z0-9]{4,8}$/.test(next) ? `${next}?go=1` : null);
+// After signing in to connect an assistant, back to the question whether to allow it. Only ever a path on this site.
+const afterJoin = (next?: string) =>
+  next && /^\/join\/[A-Za-z0-9]{4,8}$/.test(next) ? `${next}?go=1` : next && next.startsWith("/oauth/authorize?") ? next : null;
 
 /** A guest account in one click. A student keeps what they practiced in this browser before. */
 export async function guestSignIn(role: Role, adopt?: string | null, next?: string) {

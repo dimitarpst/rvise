@@ -86,6 +86,18 @@ export default async function Connect() {
         ))}
       </Tabs>
 
+      <section className="rounded-3xl border bg-card p-5">
+        <h2 className="font-semibold">With your account, without a code</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Use this address instead and choose sign-in (OAuth) where the steps above say no sign-in. Your assistant opens {app.displayName} once, you
+          sign in and press Allow, and from then on it knows it&rsquo;s you.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <code className="rounded-lg bg-secondary px-2 py-1 font-mono text-sm break-all">{url}/account</code>
+          <CopyText text={`${url}/account`} label="Copy address" />
+        </div>
+      </section>
+
       <section className="rounded-3xl border border-dashed p-5">
         {say ? (
           <>

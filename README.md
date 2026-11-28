@@ -149,6 +149,7 @@ Out for now:
 | Five exercise types from the demo lecture (degree, complement, complete bipartite, hypercube, tournament), three levels each | Functional |
 | Planting, checking, misconception detection, progress, adaptive next exercise | Functional |
 | MCP server and the panel inside the chat | Functional |
+| Sign-in for the MCP server at `/mcp/account` (OAuth with PKCE; the assistant opens the website, the student signs in and allows it, no code to type) | Functional. Tested with a scripted client, not yet from inside Claude or ChatGPT |
 | Hints, reflection feedback and explanations through Amazon Bedrock | Functional, with a fixed-text fallback |
 | Accounts with a student or lecturer role, guest accounts to try it | Functional |
 | Google sign-in | Built, switched on by setting `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` |

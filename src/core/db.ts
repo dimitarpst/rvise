@@ -80,13 +80,39 @@ CREATE TABLE IF NOT EXISTS steps (
   ok INTEGER NOT NULL,
   ms INTEGER NOT NULL
 );
+-- Sign-in for assistants (OAuth). An assistant's app registers itself as a client, the student allows it
+-- on the website, and it gets a token. Codes and tokens are stored hashed, never as issued.
+CREATE TABLE IF NOT EXISTS oauth_clients (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  redirect_uris TEXT NOT NULL,
+  secret_hash TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_codes (
+  hash TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  challenge TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+  hash TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
 `;
 
 // One connection per process. Kept on globalThis so a dev-server reload doesn't open a second one.
 const holder = globalThis as { __db?: DatabaseSync; __schema?: number };
 
 // Raise this whenever the schema below changes, so a connection kept across a reload is brought up to date.
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 export function db(): DatabaseSync {
   if (holder.__db && holder.__schema === SCHEMA_VERSION) return holder.__db;
