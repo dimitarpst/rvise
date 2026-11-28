@@ -366,12 +366,31 @@ export function loadExercise(via: Via, exerciseId: string) {
   });
 }
 
+const slidesNamed = (n: number[]) => (n.length === 1 ? `slide ${n[0]}` : `slides ${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`);
+
+/**
+ * The hint for picking a sentence that wasn't the changed one: where the lecture says it, in the slide's own
+ * words when the lecture was uploaded, and which slides the other sentences come from.
+ */
+async function statementHint(c: Course, k: Concept, spec: StatementSpec, pick: string, planted: Statement, over: boolean): Promise<string> {
+  const all = k.statements ?? [];
+  const picked = all.find((s) => s.id === pick);
+  const from = picked?.slide;
+  // The sentence shown is the one kept with the exercise; the course may have been edited since.
+  const sentence = spec.shown.find((s) => s.id === pick)?.text ?? picked?.right ?? "";
+  const page = from && !over ? excerpts(c.id, { file: k.file, from, to: from })[0]?.text : undefined;
+  const quote = page && sentence ? await coach.cite({ sentence, slide: page, avoid: planted.right }) : null;
+  const rest = spec.shown.filter((s) => s.id !== pick).map((s) => all.find((a) => a.id === s.id)?.slide);
+  const places = rest.every((n): n is number => typeof n === "number") && rest.length ? slidesNamed([...new Set(rest)].sort((a, b) => a - b)) : k.source;
+  return `That sentence is what the lecture says${from ? ` (slide ${from})` : ""}${quote ? `: "${quote}"` : "."} One of the others was changed: read ${rest.length === 1 ? "it" : "each one"} against ${places}.`;
+}
+
 /**
  * Grades a tap: the sentence picked as the false one, or the part of a chart, two groups or a piece of code.
  * Code knows which part was changed. A first miss gets a pointer; a second one ends the exercise with the
  * answer shown, and the same idea then comes back once.
  */
-function submitTap(r: ExerciseRow, c: Course, k: Concept, answer: unknown): Hit | Miss {
+async function submitTap(r: ExerciseRow, c: Course, k: Concept, answer: unknown): Promise<Hit | Miss> {
   const x = shape(r, k);
   if (x.kind !== "statement" && x.kind !== "spot") throw new Refused("This exercise isn't answered with a tap.");
   const parts = x.kind === "statement" ? x.spec.shown.map((s) => s.id) : spotParts(x.spec.shown);
@@ -393,9 +412,8 @@ function submitTap(r: ExerciseRow, c: Course, k: Concept, answer: unknown): Hit 
   }
   const source = sourceOf(c, k);
   if (correct) return { correct: true, attempt, whatWasWrong: x.plantedStep, concept: k.summary, source, next: NEXT_IS_WHY, needsReflection: true, fix };
-  const from = x.kind === "statement" ? (k.statements ?? []).find((s) => s.id === pick)?.slide : undefined;
   const hint = x.kind === "statement"
-    ? `That sentence is what the lecture says${from ? ` (slide ${from})` : ""}. One of the others was changed: read each one against ${k.source}.`
+    ? await statementHint(c, k, x.spec, pick, JSON.parse(r.planted) as Statement, over)
     : `It is one of the marked ones. Check them against ${k.source}.`;
   return {
     correct: false, attempt, unchanged: false, originalMistakeFixed: false, newMistakes: 0,

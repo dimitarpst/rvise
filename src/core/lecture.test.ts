@@ -3,6 +3,7 @@ import { createCourse, guest, joinCourse, publishCourse, saveCourse } from "./ac
 import type { Concept, Statement } from "./course";
 import { db, resetDb } from "./db";
 import { addLecture, conceptsFrom, excerpts, groundedIn, lectureFiles, proposeConcepts, removeLecture, searchLecture } from "./lecture";
+import { closest, overlap, quoteFrom } from "./coach";
 import { classOverview, exerciseContext, getProgress, loadExercise, nextExercise, submitFix, submitReflection } from "./service";
 import { buildStatements, MIN_STATEMENTS } from "./statement";
 
@@ -211,5 +212,39 @@ describe("statement exercises", () => {
     await saveCourse("web", lecturer.id, courseId, { concepts: [{ ...k, statements: k.statements!.map((s) => ({ ...s, right: "Edited.", wrong: "Changed." })) }] });
     expect((await loadExercise("web", ex.exerciseId)).statements).toEqual(before.statements);
     await expect(submitFix("web", ex.exerciseId, student.learner, { pick: plantedOf(ex.exerciseId).id })).resolves.toMatchObject({ correct: true });
+  });
+});
+
+describe("a wrong pick is answered with the slide's own words", () => {
+  const SLIDE = PAGES[2];
+
+  it("takes a quote only if it stands on the slide", () => {
+    expect(quoteFrom(SLIDE, '"merge sort needs O(n)  extra memory for the merge step."')).toBe("Merge sort needs O(n) extra memory for the merge step.");
+    expect(quoteFrom(SLIDE, "Merge sort needs O(1) extra memory for the merge step.")).toBeNull();
+    expect(quoteFrom(SLIDE, "Merge sort")).toBeNull();
+  });
+
+  it("finds the passage without the model, and never one that holds the sentence still to be found", () => {
+    expect(closest(SLIDE, "Merge sort is a stable sorting algorithm.")).toBe("Merge sort is a stable sorting algorithm: equal elements keep their original order.");
+    expect(closest(SLIDE, "Quicksort picks a pivot.")).toBeNull();
+    const kept = closest(SLIDE, "Merge sort is a stable sorting algorithm.", "Merge sort needs O(n) extra memory for the merge step.");
+    expect(kept).toBe("Merge sort is a stable sorting algorithm: equal elements keep their original order.");
+    expect(closest(SLIDE, "Merge sort needs O(n) extra memory.", "Merge sort needs O(n) extra memory for the merge step.")).toBeNull();
+  });
+
+  it("quotes the slide in the hint and names the slides of the other sentences", async () => {
+    const { student, courseId } = await course();
+    const ex = await nextExercise("web", student.learner, courseId);
+    const shown = await loadExercise("web", ex.exerciseId);
+    const planted = plantedOf(ex.exerciseId);
+    const innocent = shown.statements!.find((s) => s.id !== planted.id)!;
+    const wrong = await submitFix("web", ex.exerciseId, student.learner, { pick: innocent.id });
+    if (wrong.correct) throw new Error("expected a wrong pick");
+    const quote = wrong.hint.match(/\(slide (\d)\): "([^"]+)"/);
+    expect(quote).not.toBeNull();
+    expect(PAGES[Number(quote![1]) - 1]).toContain(quote![2]);
+    expect(overlap(planted.right, quote![2])).toBeLessThan(0.6);
+    expect(wrong.hint).toMatch(/against slides? [\d, and]+\.$/);
+    expect(wrong.hint).not.toContain(planted.right);
   });
 });
