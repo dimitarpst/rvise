@@ -88,7 +88,7 @@ export const coach = {
         x.plantedFixed ? "The original mistake is now fixed, but the student's edit added a new mistake." : x.introduced ? "The original mistake is still there, and the student's edit added a new mistake elsewhere." : "The student changed something, but the original mistake is still there.",
         x.nudge ? `A question that fits: ${x.nudge}` : "",
       ].filter(Boolean).join("\n"),
-      700,
+      2000,
     );
     const clean = text && tidy(text);
     return usable(clean ?? null, 420, x.secret) ? clean! : x.fallback;
@@ -118,7 +118,7 @@ Then, on the next line, ONE short sentence of plain text, at most 20 words. Afte
         x.misconception ? `On the way, the student's edits suggested this belief: ${x.misconception}` : "",
         `<reflection>${x.reflection}</reflection>`,
       ].filter(Boolean).join("\n"),
-      700,
+      2000,
     );
     const match = text?.match(/^\s*(CLEAR|UNCLEAR)\b[\s:.-]*([\s\S]*)$/);
     const feedback = match ? tidy(match[2]) : "";
@@ -148,7 +148,7 @@ Then, on the next line, ONE short sentence of plain text, at most 20 words. Afte
         x.slides?.length ? `Lecture slides for this concept:\n${x.slides.map((p) => `[slide ${p.slide}] ${p.text}`).join("\n").slice(0, 6000)}` : "",
         `<question>${x.question}</question>`,
       ].filter(Boolean).join("\n"),
-      1000,
+      2500,
     );
     const clean = text && text.replace(/[ \t]+/g, " ").trim();
     return usable(clean ?? null, 1200, x.secret) ? clean! : fallback;
