@@ -6,7 +6,7 @@ the class goes wrong.
 
 Built at hackaTUM 2026 for Reply's "AI on Campus" challenge.
 
-**Status (28 Nov 2026):** the MVP loop works end to end, on the website and over MCP. Live at https://sic.govrse.app for the duration of the event.
+**Status (28 Nov 2026):** the MVP loop works end to end, on the website and over MCP. Live at https://rvise.govrse.app for the duration of the event.
 
 ## The problem
 
@@ -80,11 +80,11 @@ Out for now:
 
 ## Try it
 
-- **In the browser, no account:** open https://sic.govrse.app/practice and fix the diagram.
-- **As a student:** https://sic.govrse.app/signin, "Try as a student". The dashboard shows your progress, and a box for a course code.
-- **As a lecturer:** https://sic.govrse.app/signin, "Try as a lecturer". Create a course, upload a lecture PDF, review the concepts, publish, and give the code to a student.
-- **In Claude:** Settings, Connectors, Add custom connector, address `https://sic.govrse.app/mcp`, no sign-in. Then ask for a graph theory exercise. The exercise opens as a panel in the chat. A signed-in student starts with the sentence on their dashboard, so the progress is the same in both places.
-- **The open demo course:** https://sic.govrse.app/class shows where the class goes wrong, and https://sic.govrse.app/log shows every step the system took.
+- **In the browser, no account:** open https://rvise.govrse.app/practice and fix the diagram.
+- **As a student:** https://rvise.govrse.app/signin, "Try as a student". The dashboard shows your progress, and a box for a course code.
+- **As a lecturer:** https://rvise.govrse.app/signin, "Try as a lecturer". Create a course, upload a lecture PDF, review the concepts, publish, and give the code to a student.
+- **In Claude:** Settings, Connectors, Add custom connector, address `https://rvise.govrse.app/mcp`, no sign-in. Then ask for a graph theory exercise. The exercise opens as a panel in the chat. A signed-in student starts with the sentence on their dashboard, so the progress is the same in both places.
+- **The open demo course:** https://rvise.govrse.app/class shows where the class goes wrong, and https://rvise.govrse.app/log shows every step the system took.
 
 ### Demo: two learner paths
 

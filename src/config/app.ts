@@ -7,7 +7,7 @@ export const app = {
     "A study tool for university courses. Students repair deliberately broken diagrams built from their lecture, and the lecturer sees where the class goes wrong.",
   mcpServerName: "rvise",
   version: "0.1.0",
-  url: process.env.APP_URL ?? "https://sic.govrse.app",
+  url: process.env.APP_URL ?? "https://rvise.govrse.app",
 } as const;
 
 // Level 1 has no loops or parallel edges. A new learner starts here; set it to 1 for a gentler start.
