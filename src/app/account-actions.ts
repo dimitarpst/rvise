@@ -24,14 +24,17 @@ async function me() {
   return user;
 }
 
+// After signing in from a course's join page, the student goes back there and is joined.
+const afterJoin = (next?: string) => (next && /^\/join\/[A-Za-z0-9]{4,8}$/.test(next) ? `${next}?go=1` : null);
+
 /** A guest account in one click. A student keeps what they practiced in this browser before. */
-export async function guestSignIn(role: Role, adopt?: string | null) {
-  await signIn("guest", { role, adopt: adopt ?? "", redirectTo: "/home" });
+export async function guestSignIn(role: Role, adopt?: string | null, next?: string) {
+  await signIn("guest", { role, adopt: adopt ?? "", redirectTo: afterJoin(next) ?? "/home" });
 }
 
 /** `lead` is who the visitor said they are, so a first-time user is asked the role question with theirs on top. */
-export async function googleSignIn(lead: Role) {
-  await signIn("google", { redirectTo: lead === "lecturer" ? "/home?as=lecturer" : "/home" });
+export async function googleSignIn(lead: Role, next?: string) {
+  await signIn("google", { redirectTo: afterJoin(next) ?? (lead === "lecturer" ? "/home?as=lecturer" : "/home") });
 }
 
 export async function signOutAction() {

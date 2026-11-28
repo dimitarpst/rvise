@@ -1,3 +1,4 @@
+import { ExerciseSkeleton } from "@/exercise/ExerciseSkeleton";
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
 import type { App } from "@modelcontextprotocol/ext-apps";
 import { StrictMode, useMemo, useState } from "react";
@@ -70,7 +71,7 @@ function Panel() {
 
   if (error) return <div className="sx sx-card sx-loading">Couldn’t connect to the chat: {error.message}</div>;
   if (problem) return <div className="sx sx-card sx-loading">{problem}</div>;
-  if (!api || !exerciseId) return <div className="sx sx-card sx-loading">Opening the exercise…</div>;
+  if (!api || !exerciseId) return <ExerciseSkeleton label="Opening the exercise" />;
   return <ExercisePlayer api={api} exerciseId={exerciseId} />;
 }
 

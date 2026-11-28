@@ -168,6 +168,14 @@ export function joinCourse(via: Via, learnerCode: string, typed: string) {
   });
 }
 
+/** What a visitor may know about a course from its code alone: that it exists, and what it is called. Only once it is published. */
+export function courseByCode(typed: string) {
+  const code = normalJoinCode(typed);
+  if (code.length !== JOIN_CODE_LENGTH) return null;
+  const r = db().prepare("SELECT * FROM courses WHERE code = ? AND status = 'published'").get(code) as CourseRow | undefined;
+  return r ? { ...publicCourse(r), joinCode: code } : null;
+}
+
 export const enrolledCourseIds = (learnerCode: string) =>
   (db().prepare("SELECT course_id FROM enrollments WHERE learner = ? ORDER BY joined_at").all(learnerCode) as { course_id: string }[]).map((r) => r.course_id);
 

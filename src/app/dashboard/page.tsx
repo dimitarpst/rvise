@@ -2,8 +2,10 @@ import { ArrowRight, ChevronRight } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { cache, Suspense } from "react";
 import { currentUser } from "@/auth";
 import { JoinCourse } from "@/components/app/JoinCourse";
+import { HeroSkeleton, RowsSkeleton } from "@/components/app/skeletons";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { app } from "@/config/app";
@@ -12,21 +14,52 @@ import { studentOverview } from "@/core/service";
 
 export const metadata: Metadata = { title: `Home · ${app.displayName}` };
 
-// The student's home. One question: what do I do next?
+// Both sections read the same overview; it is worked out once per request.
+const overview = cache((learner: string) => studentOverview("web", learner));
+
+// The student's home. One question: what do I do next? The frame shows at once; each section fills in on its own.
 export default async function Dashboard() {
   const user = await currentUser();
   if (!user) redirect("/signin");
   if (user.role !== "student") redirect("/home");
-  const view = await studentOverview("web", user.learner);
+  return (
+    <main className="mx-auto grid w-full max-w-3xl gap-8 px-4 py-8 sm:py-10">
+      <Suspense fallback={<HeroSkeleton />}>
+        <UpNext learner={user.learner} name={user.name} />
+      </Suspense>
+
+      <section className="grid gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-xl font-semibold">Your courses</h2>
+          <JoinCourse length={JOIN_CODE_LENGTH} />
+        </div>
+        <Suspense fallback={<RowsSkeleton rows={2} />}>
+          <Courses learner={user.learner} />
+        </Suspense>
+      </section>
+
+      <Link href="/connect" className="flex items-center justify-between gap-4 rounded-3xl border border-dashed p-5 transition-colors hover:border-foreground">
+        <div>
+          <p className="font-semibold">Use it inside your AI</p>
+          <p className="text-sm text-muted-foreground">The same exercises, in the chat you already use: Claude, ChatGPT and others.</p>
+        </div>
+        <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
+      </Link>
+    </main>
+  );
+}
+
+/** The next exercise, and a line on how it has gone so far. */
+async function UpNext({ learner, name }: { learner: string; name: string }) {
+  const view = await overview(learner);
   const { solved, firstTry, fixedButCouldNotSayWhy, open } = view.totals;
   const current = view.courses.find((c) => c.courseId === view.current) ?? view.courses[0];
   const started = solved + open > 0;
-  const onlyDemo = view.courses.every((c) => c.openToEveryone);
   return (
-    <main className="mx-auto grid w-full max-w-3xl gap-8 px-4 py-8 sm:py-10">
+    <div className="grid gap-5">
       <section className="grid gap-4 rounded-3xl bg-primary p-6 text-primary-foreground sm:p-8">
         <div>
-          <p className="text-sm font-medium opacity-70">{started ? "Up next" : `Welcome, ${user.name}`}</p>
+          <p className="text-sm font-medium opacity-70">{started ? "Up next" : `Welcome, ${name}`}</p>
           <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">{current.next?.title ?? current.title}</h1>
           <p className="mt-2 opacity-80">
             {current.title}. {started ? current.next?.why : "Each exercise has exactly one planted mistake. Find it and fix it."}
@@ -40,9 +73,8 @@ export default async function Dashboard() {
           </Button>
         </div>
       </section>
-
       {solved > 0 && (
-        <p className="-mt-3 px-1 text-sm text-muted-foreground">
+        <p className="px-1 text-sm text-muted-foreground">
           <b className="text-foreground">{solved}</b> solved, <b className="text-foreground">{Math.round((firstTry / solved) * 100)}%</b> on the first try
           {fixedButCouldNotSayWhy > 0 && (
             <>
@@ -52,45 +84,38 @@ export default async function Dashboard() {
           .
         </p>
       )}
+    </div>
+  );
+}
 
-      <section className="grid gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-xl font-semibold">Your courses</h2>
-          <JoinCourse length={JOIN_CODE_LENGTH} />
-        </div>
-        <ul className="grid gap-2">
-          {view.courses.map((c) => (
-            <li key={c.courseId}>
-              <Link href={`/dashboard/${c.courseId}`} className="flex items-center gap-4 rounded-3xl border bg-card p-4 transition-colors hover:border-foreground sm:p-5">
-                <div className="grid min-w-0 flex-1 gap-2">
-                  <div className="flex items-baseline justify-between gap-x-3">
-                    <p className="truncate font-semibold">{c.title}</p>
-                    <p className="shrink-0 text-sm text-muted-foreground tabular-nums">{Math.round(c.mastery * 100)}%</p>
-                  </div>
-                  <Progress value={c.mastery * 100} className="h-2" />
-                  <p className="truncate text-sm text-muted-foreground">
-                    {c.openToEveryone ? "Open demo course" : c.lecture} · {c.concepts.length} concepts
-                  </p>
+async function Courses({ learner }: { learner: string }) {
+  const view = await overview(learner);
+  return (
+    <>
+      <ul className="grid gap-2">
+        {view.courses.map((c) => (
+          <li key={c.courseId}>
+            <Link href={`/dashboard/${c.courseId}`} className="flex items-center gap-4 rounded-3xl border bg-card p-4 transition-colors hover:border-foreground sm:p-5">
+              <div className="grid min-w-0 flex-1 gap-2">
+                <div className="flex items-baseline justify-between gap-x-3">
+                  <p className="truncate font-semibold">{c.title}</p>
+                  <p className="shrink-0 text-sm text-muted-foreground tabular-nums">{Math.round(c.mastery * 100)}%</p>
                 </div>
-                <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
-              </Link>
-            </li>
-          ))}
-        </ul>
-        {onlyDemo && (
-          <p className="px-1 text-sm text-muted-foreground">
-            This is the open demo course. When your lecturer shows a course code, join with it and it appears here.
-          </p>
-        )}
-      </section>
-
-      <Link href="/connect" className="flex items-center justify-between gap-4 rounded-3xl border border-dashed p-5 transition-colors hover:border-foreground">
-        <div>
-          <p className="font-semibold">Use it inside your AI</p>
-          <p className="text-sm text-muted-foreground">The same exercises, in the chat you already use: Claude, ChatGPT and others.</p>
-        </div>
-        <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
-      </Link>
-    </main>
+                <Progress value={c.mastery * 100} className="h-2" />
+                <p className="truncate text-sm text-muted-foreground">
+                  {c.openToEveryone ? "Open demo course" : c.lecture} · {c.concepts.length} concepts
+                </p>
+              </div>
+              <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {view.courses.every((c) => c.openToEveryone) && (
+        <p className="px-1 text-sm text-muted-foreground">
+          This is the open demo course. When your lecturer shows a course code, join with it and it appears here.
+        </p>
+      )}
+    </>
   );
 }

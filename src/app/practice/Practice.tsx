@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { explainAction, loadAction, nextAction, openExercise, reflectAction, submitAction, type Result } from "@/app/actions";
 import type { PlayerApi } from "@/exercise/api";
 import { ExercisePlayer } from "@/exercise/ExercisePlayer";
+import { ExerciseSkeleton } from "@/exercise/ExerciseSkeleton";
 import "@/exercise/exercise.css";
 
 const unwrap = async <T,>(call: Promise<Result<T>>): Promise<T> => {
@@ -48,7 +49,7 @@ export function Practice({ storageKey, concept, course, learner, exercise }: { s
       {exerciseId ? (
         <ExercisePlayer api={api} exerciseId={exerciseId} />
       ) : (
-        <div className="sx sx-card sx-loading">{error ?? "Loading the exercise…"}</div>
+        error ? <div className="sx sx-card sx-loading">{error}</div> : <ExerciseSkeleton />
       )}
       {code && !learner && (
         <p className="text-center text-sm text-muted-foreground">

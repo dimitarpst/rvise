@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { Graph } from "@/core/graph";
 import type { Feedback, Loaded, PlayerApi, Reflected } from "./api";
+import { ExerciseSkeleton } from "./ExerciseSkeleton";
 import { GraphCanvas } from "./GraphCanvas";
 
 type Wrong = Extract<Feedback, { correct: false }>;
@@ -63,7 +64,7 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
     }
   }, []);
 
-  if (!ex || (!graph && !ex.statements)) return <div className="sx sx-card sx-loading">{error ?? "Loading the exercise…"}</div>;
+  if (!ex || (!graph && !ex.statements)) return error ? <div className="sx sx-card sx-loading">{error}</div> : <ExerciseSkeleton />;
 
   const solved = ex.status === "solved" || !!right;
   const reflected = !!done || (ex.status === "solved" && !!ex.reflection);

@@ -24,6 +24,9 @@ export default function Home() {
             <Link href="/practice">Fix your first diagram</Link>
           </Button>
           <Button asChild size="lg" variant="outline" className="rounded-full px-6">
+            <Link href="/join">I have a course code</Link>
+          </Button>
+          <Button asChild size="lg" variant="ghost" className="rounded-full px-6">
             <Link href="/signin?as=lecturer">I teach a course</Link>
           </Button>
         </div>

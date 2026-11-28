@@ -137,3 +137,10 @@
 
 /* Steps of a process, drawn as boxes. */
 .sx-vertex text.sx-box { font-family: inherit; font-size: 10.5px; font-weight: 600; letter-spacing: 0; }
+
+/* The exercise while it loads, in the shape of the exercise. */
+.sx-skeleton { display: grid; gap: 12px; }
+.sx-skeleton i { display: block; border-radius: 8px; background: var(--sx-line); animation: sx-pulse 1.4s ease-in-out infinite; }
+.sx-skeleton .sx-skeleton-stage { width: 100%; aspect-ratio: 4 / 3; border-radius: 16px; background: var(--sx-bg); }
+@keyframes sx-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .sx-skeleton i { animation: none; } }

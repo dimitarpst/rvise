@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  coursesTaught, createCourse, guest, joinCourse, JOIN_CODE_LENGTH, newCodeForCourse, publishCourse, saveCourse, setRole, signIn, userByLearner,
+  courseByCode, coursesTaught, createCourse, guest, joinCourse, JOIN_CODE_LENGTH, newCodeForCourse, publishCourse, saveCourse, setRole, signIn, userByLearner,
 } from "./accounts";
 import { demoCourse } from "./course";
 import { resetDb } from "./db";
@@ -83,6 +83,17 @@ describe("course access codes", () => {
     expect(early).toBe(wrong);
     await expect(joinCourse("web", "nope-nope-nope", draft.joinCode)).rejects.toThrow(/learner code/);
     await expect(publishCourse("web", lecturer.id, draft.courseId)).rejects.toThrow(/at least one concept/);
+  });
+
+  it("tells a visitor a course's name from its code only once it is published", async () => {
+    const lecturer = await guest("web", "lecturer");
+    const draft = await createCourse("web", lecturer.id, "Not ready yet");
+    expect(courseByCode(draft.joinCode)).toBeNull();
+    const { course } = await teaching();
+    expect(courseByCode(` ${course.joinCode.toLowerCase()} `)).toMatchObject({ courseId: course.courseId, title: "Algorithms and Data Structures", concepts: 2 });
+    expect(JSON.stringify(courseByCode(course.joinCode))).not.toContain("statements");
+    expect(courseByCode("ZZZZZZ")).toBeNull();
+    expect(courseByCode("")).toBeNull();
   });
 
   it("keeps students in when the lecturer makes a new code, and shuts the old one", async () => {
