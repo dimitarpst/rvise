@@ -17,7 +17,7 @@ export type Concept = {
   /** Where the lecture covers it, so feedback can point the student back to the source. */
   source: string;
   summary: string;
-  /** A diagram exercise type, or "statement" for a concept practised by finding the false sentence. */
+  /** A diagram exercise type, or "statement" for a concept practiced by finding the false sentence. */
   template: TemplateId | "statement";
   /** For a concept read from an uploaded lecture: the file and the slides it is on. */
   file?: string;

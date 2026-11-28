@@ -103,14 +103,14 @@ describe("the MCP endpoint", () => {
     expect((await call("class_overview", { courseId: demoCourse.id })).error).toBeNull();
   });
 
-  it("continues the course a student practised last when none is named", async () => {
+  it("continues the course a student practiced last when none is named", async () => {
     const lecturer = await guest("web", "lecturer");
     const made = await createCourse("web", lecturer.id, "Second course");
     await saveCourse("web", lecturer.id, made.courseId, { concepts: demoCourse.concepts.slice(1, 2) });
     const course = await publishCourse("web", lecturer.id, made.courseId);
     const student = await guest("web", "student");
     await call("join_course", { code: course.joinCode, learnerCode: student.learner });
-    // Just joined, nothing practised: the joined course is what they mean.
+    // Just joined, nothing practiced: the joined course is what they mean.
     const first = await call<{ courseId: string }>("next_exercise", { learnerCode: student.learner });
     expect(first.data.courseId).toBe(made.courseId);
     const second = await call<{ courseId: string }>("next_exercise", { learnerCode: student.learner });

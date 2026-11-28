@@ -38,7 +38,7 @@ describe("accounts", () => {
     await expect(createCourse("web", student.id, "My own course")).rejects.toThrow(/lecturer/);
   });
 
-  it("keeps the progress of someone who practised before signing in", async () => {
+  it("keeps the progress of someone who practiced before signing in", async () => {
     const { learnerCode } = await startPractice("web", demoCourse.id);
     const user = await signIn("web", { email: "ada@example.org", adoptLearner: learnerCode });
     expect(user.learner).toBe(learnerCode);
@@ -109,7 +109,7 @@ describe("course access codes", () => {
     await expect(nextExercise("web", lecturer.learner, course.courseId)).resolves.toBeTruthy();
   });
 
-  it("stops students practising while a course is unpublished again", async () => {
+  it("stops students practicing while a course is unpublished again", async () => {
     const { lecturer, course } = await teaching();
     const student = await guest("web", "student");
     await joinCourse("web", student.learner, course.joinCode);

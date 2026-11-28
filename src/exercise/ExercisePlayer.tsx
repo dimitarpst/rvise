@@ -33,6 +33,7 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
   const [answer, setAnswer] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [handedOn, setHandedOn] = useState(false);
+  const [checklist, setChecklist] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -84,6 +85,8 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
         api.note?.(`The student ${ex.statements ? "found the false sentence" : "fixed the diagram"} on attempt ${result.attempt} (${ex.concept.title}). They are now writing their one-sentence reflection in the panel.`);
       } else {
         setWrong(result);
+        // A wrong attempt opens the checklist, with the step that broke marked.
+        setChecklist(true);
         api.note?.(
           `Attempt ${result.attempt} on "${ex.concept.title}" was not right. ${result.brokenStep ? `Step ${result.brokenStep.number} of the reasoning broke: ${result.brokenStep.text}` : ""} The panel showed this hint: ${result.hint}`,
         );
@@ -167,12 +170,19 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
         </figure>
       </div>}
 
-      {!ex.statements && (
-        <ol className="sx-steps">
-          {ex.steps.map((s, i) => (
-            <li key={s} className={brokenStep === i + 1 ? "sx-broken" : undefined}>{s}</li>
-          ))}
-        </ol>
+      {!ex.statements && !solved && (
+        <div className="sx-hint">
+          <button type="button" className="sx-link" aria-expanded={checklist} onClick={() => setChecklist(!checklist)}>
+            {checklist ? "Hide the checklist" : "Stuck? Show the checklist"}
+          </button>
+          {checklist && (
+            <ol className="sx-steps">
+              {ex.steps.map((s, i) => (
+                <li key={s} className={brokenStep === i + 1 ? "sx-broken" : undefined}>{s}</li>
+              ))}
+            </ol>
+          )}
+        </div>
       )}
 
       {!solved && wrong && (
@@ -237,7 +247,7 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
 
       {!reflected && api.explain && (
         <form className="sx-ask" onSubmit={ask}>
-          <input value={question} maxLength={600} onChange={(e) => setQuestion(e.target.value)} placeholder="Stuck? Ask about this exercise" aria-label="Ask about this exercise" />
+          <input value={question} maxLength={600} onChange={(e) => setQuestion(e.target.value)} placeholder="Ask about this exercise" aria-label="Ask about this exercise" />
           <button type="submit" className="sx-chip" disabled={asking || !question.trim()}>{asking ? "…" : "Ask"}</button>
           {answer && <p className="sx-answer">{answer}</p>}
         </form>

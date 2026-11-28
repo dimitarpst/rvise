@@ -3,30 +3,34 @@
 import { useTransition } from "react";
 import { googleSignIn, guestSignIn } from "@/app/account-actions";
 import { Button } from "@/components/ui/button";
+import type { Role } from "@/core/accounts";
 
-export function SignIn({ google, storageKey }: { google: boolean; storageKey: string }) {
+const GUESTS: Record<Role, string> = { student: "Try as a student", lecturer: "Try as a lecturer" };
+
+/** `lead` is who the visitor said they are on the way here; their button comes first and is the filled one. */
+export function SignIn({ google, storageKey, lead }: { google: boolean; storageKey: string; lead: Role }) {
   const [busy, start] = useTransition();
+  const order: Role[] = lead === "lecturer" ? ["lecturer", "student"] : ["student", "lecturer"];
+  const guest = (role: Role) => start(() => guestSignIn(role, role === "student" ? localStorage.getItem(storageKey) : null));
   return (
     <div className="grid gap-3">
       {google && (
         <>
-          <Button size="lg" className="rounded-full" disabled={busy} onClick={() => start(() => googleSignIn())}>
+          <Button size="lg" className="rounded-full" disabled={busy} onClick={() => start(() => googleSignIn(lead))}>
             Continue with Google
           </Button>
           <p className="text-center text-sm text-muted-foreground">or try it without an account</p>
         </>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
-        <Button size="lg" variant={google ? "outline" : "default"} className="rounded-full" disabled={busy}
-          onClick={() => start(() => guestSignIn("student", localStorage.getItem(storageKey)))}>
-          Try as a student
-        </Button>
-        <Button size="lg" variant="outline" className="rounded-full" disabled={busy} onClick={() => start(() => guestSignIn("lecturer"))}>
-          Try as a lecturer
-        </Button>
+        {order.map((role, i) => (
+          <Button key={role} size="lg" variant={i === 0 && !google ? "default" : "outline"} className="rounded-full" disabled={busy} onClick={() => guest(role)}>
+            {GUESTS[role]}
+          </Button>
+        ))}
       </div>
       <p className="text-sm text-muted-foreground">
-        A guest account lives in this browser only. {google ? "Sign in with Google to keep your progress on every device." : ""}
+        A guest account is gone once you sign out.{google ? " Sign in with Google to keep your progress on every device." : ""}
       </p>
     </div>
   );

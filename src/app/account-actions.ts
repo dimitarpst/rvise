@@ -24,13 +24,14 @@ async function me() {
   return user;
 }
 
-/** A guest account in one click. A student keeps what they practised in this browser before. */
+/** A guest account in one click. A student keeps what they practiced in this browser before. */
 export async function guestSignIn(role: Role, adopt?: string | null) {
   await signIn("guest", { role, adopt: adopt ?? "", redirectTo: "/home" });
 }
 
-export async function googleSignIn() {
-  await signIn("google", { redirectTo: "/home" });
+/** `lead` is who the visitor said they are, so a first-time user is asked the role question with theirs on top. */
+export async function googleSignIn(lead: Role) {
+  await signIn("google", { redirectTo: lead === "lecturer" ? "/home?as=lecturer" : "/home" });
 }
 
 export async function signOutAction() {

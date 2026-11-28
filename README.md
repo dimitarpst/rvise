@@ -41,7 +41,7 @@ is never a blank chat.
 
 **Students**
 
-- Sign in, join a course with the six-character code from the lecturer, and practise.
+- Sign in, join a course with the six-character code from the lecturer, and practice.
 - Have their own dashboard: progress per concept, the slips seen so far, what comes next.
 - Are anonymous to the lecturer: the lecturer sees class totals, never a name.
 
@@ -119,7 +119,7 @@ Out for now:
 
 | Tool | Does |
 |---|---|
-| `list_courses` | The courses a learner can practise, and their concepts |
+| `list_courses` | The courses a learner can practice, and their concepts |
 | `join_course` | Joins a lecturer's course with its six-character code |
 | `search_lecture` | The slides of the uploaded lecture that match a question, with slide numbers |
 | `start_practice` | Makes or resumes a learner |

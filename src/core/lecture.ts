@@ -8,7 +8,7 @@ import { MIN_STATEMENTS } from "./statement";
 import { TEMPLATE_IDS } from "./templates";
 
 // Reading a lecture. The slides are kept as plain text, one row per slide. The model proposes the concepts
-// and the sentences to practise; code throws out whatever it can't trace back to a slide, and the lecturer
+// and the sentences to practice; code throws out whatever it can't trace back to a slide, and the lecturer
 // approves the rest before any student sees it.
 
 export type Slide = { slide: number; text: string };
@@ -230,7 +230,7 @@ export function proposeConcepts(via: Via, userId: string, courseId: string, file
 
 // ───────────────────────── the lecturer's review ─────────────────────────
 
-/** The lecturer takes out a concept they don't want practised. */
+/** The lecturer takes out a concept they don't want practiced. */
 export function removeConcept(via: Via, userId: string, courseId: string, conceptId: string) {
   return step(via, "remove_concept", { input: { courseId, conceptId } }, async () => {
     const owned = courseForOwner(userId, courseId);

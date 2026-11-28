@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
+import NextTopLoader from "nextjs-toploader";
 import { signOutAction } from "@/app/account-actions";
 import { currentUser } from "@/auth";
 import { Button } from "@/components/ui/button";
@@ -16,14 +17,15 @@ export const metadata: Metadata = {
   description: app.description,
 };
 
-const link = "rounded-full px-3 py-1.5 hover:bg-secondary";
+const link = "rounded-full px-3 py-1.5 transition-colors hover:bg-secondary";
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const user = await currentUser();
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
-        <header className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-4">
+        <NextTopLoader color="var(--mark)" height={3} showSpinner={false} shadow={false} />
+        <header className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 py-4">
           <Link href={user ? "/home" : "/"} className="font-mono text-xl font-bold tracking-tight">
             <span className="text-mark">[</span>
             {app.name}
@@ -31,22 +33,20 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           </Link>
           <nav className="flex flex-wrap items-center gap-1 text-sm font-medium">
             {user?.role === "lecturer" ? (
-              <Link href="/teach" className={link}>My courses</Link>
+              <Link href="/teach" className={link}>Courses</Link>
+            ) : user ? (
+              <Link href="/dashboard" className={link}>Home</Link>
             ) : (
-              <>
-                {user && <Link href="/dashboard" className={link}>Dashboard</Link>}
-                <Link href="/practice" className={link}>Practise</Link>
-              </>
+              <Link href="/practice" className={link}>Try it</Link>
             )}
-            {!user && <Link href="/class" className={link}>Class view</Link>}
-            <Link href="/connect" className={link}>Use in Claude</Link>
+            <Link href="/connect" className={link}>Use in your AI</Link>
             {user ? (
-              <form action={signOutAction} className="flex items-center gap-1 pl-2">
+              <form action={signOutAction} className="flex items-center gap-1 sm:pl-2">
                 <span className="hidden text-muted-foreground sm:inline">{user.name}</span>
                 <Button type="submit" variant="ghost" size="sm" className="rounded-full">Sign out</Button>
               </form>
             ) : (
-              <Button asChild size="sm" className="ml-2 rounded-full px-4">
+              <Button asChild size="sm" className="ml-1 rounded-full px-4">
                 <Link href="/signin">Sign in</Link>
               </Button>
             )}

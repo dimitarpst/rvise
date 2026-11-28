@@ -14,7 +14,7 @@ export type StatementSpec = {
   shown: { id: string; text: string }[];
 };
 
-/** A concept can be practised this way once it has this many sentences. */
+/** A concept can be practiced this way once it has this many sentences. */
 export const MIN_STATEMENTS = 3;
 
 export const statementSteps = ["Every sentence has to say what the lecture says."] as const;

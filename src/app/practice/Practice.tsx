@@ -20,9 +20,9 @@ const api: PlayerApi = {
   explain: (id, code, question) => unwrap(explainAction(id, code, question)),
 };
 
-/** With a learner the signed-in student practises; without one, an anonymous learner remembered by this browser. */
-export function Practice({ storageKey, concept, course, learner }: { storageKey: string; concept?: string; course?: string; learner?: string }) {
-  const [exerciseId, setExerciseId] = useState<string | null>(null);
+/** With a learner the signed-in student practices; without one, an anonymous learner remembered by this browser. */
+export function Practice({ storageKey, concept, course, learner, exercise }: { storageKey: string; concept?: string; course?: string; learner?: string; exercise?: string }) {
+  const [exerciseId, setExerciseId] = useState<string | null>(exercise ?? null);
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,8 +37,9 @@ export function Practice({ storageKey, concept, course, learner }: { storageKey:
     );
 
   useEffect(() => {
-    // Runs once: the stored code decides who is practising.
-    void open(learner ?? localStorage.getItem(storageKey));
+    // Runs once: the stored code decides who is practicing.
+    // A link to one exercise (from an assistant that shows no panel) opens that exercise as it is.
+    if (!exercise) void open(learner ?? localStorage.getItem(storageKey));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -21,7 +21,7 @@ Who the student is:
 - To get into a lecturer's course, the student gives the ${JOIN_CODE_LENGTH}-character course code: call join_course.
 
 How a round goes:
-1. next_exercise opens the exercise as an interactive panel in the chat.
+1. next_exercise opens the exercise as an interactive panel in the chat. If your app shows no panel, give the student the openInBrowser link from the result: it opens the same exercise on the website.
 2. The student works in the panel and submits there. You can't see the exercise and you can't submit for them, on purpose.
 3. If the answer is wrong, the panel shows what didn't hold and a hint. If the student asks you anything about the exercise, call exercise_context first and answer from what it returns: the concept, the part of the lecture (with the slide text, when the lecture was uploaded), and what they have tried. Name the slide number for what you take from a slide. You answer, in your own words. Don't solve it for them and don't guess where the mistake is.
 4. When it is solved, the student writes one sentence on why it was wrong, in the panel or to you (then call submit_reflection with their own words, unchanged). It is never refused; pass on the feedback it returns.
@@ -71,7 +71,7 @@ export function server(): McpServer {
 
   mcp.registerTool("list_courses", {
     title: "Courses",
-    description: "The courses this learner can practise, each with its concepts and where the lecture covers them: the open demo course, plus the courses they joined with a course code.",
+    description: "The courses this learner can practice, each with its concepts and where the lecture covers them: the open demo course, plus the courses they joined with a course code.",
     inputSchema: z.object({ learnerCode: LEARNER.optional() }),
     annotations: READ_ONLY,
   }, ({ learnerCode }) => answer(async () => ({ courses: await listCourses(via, learnerCode) })));
@@ -104,7 +104,7 @@ export function server(): McpServer {
     title: "Next exercise",
     description: "Opens the student's next exercise as an interactive panel. It has exactly one planted mistake: a diagram from the lecture that the student repairs by hand, or a few sentences of which one isn't what the lecture says. Chosen from their progress: first what they just got wrong, then their weakest concept, harder each time. If the last exercise isn't finished (unsolved, or no reflection yet) it reopens that one. Returns the task and the learner code, never the exercise's content or the mistake.",
     inputSchema: z.object({
-      courseId: COURSE.optional().describe("Course id from list_courses or join_course. Leave out to continue the course the student practised last."),
+      courseId: COURSE.optional().describe("Course id from list_courses or join_course. Leave out to continue the course the student practiced last."),
       learnerCode: LEARNER.optional().describe("The learner code from an earlier call in this conversation. Leave out on the first call to get one."),
       conceptId: z.string().max(40).optional().describe("Only if the student asks for a particular concept."),
     }),
@@ -112,7 +112,8 @@ export function server(): McpServer {
     _meta: { ui: { resourceUri: PANEL_URI } },
   }, ({ courseId, learnerCode, conceptId }) => answer(async () => {
     const code = learnerCode ?? (await startPractice(via, defaultCourse())).learnerCode;
-    return nextExercise(via, code, courseId ?? defaultCourse(code), conceptId);
+    const opened = await nextExercise(via, code, courseId ?? defaultCourse(code), conceptId);
+    return { ...opened, openInBrowser: `${app.url}/practice?exercise=${opened.exerciseId}` };
   }));
 
   // The next two are for the panel only. The assistant can't see the diagram or submit a fix,

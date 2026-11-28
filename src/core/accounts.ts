@@ -36,7 +36,7 @@ export const userByLearner = (code: string) => db().prepare("SELECT * FROM users
 
 function createUser(email: string | null, name: string, role: Role | null, adopt?: string): User {
   const d = db();
-  // Someone who practised before signing in keeps that progress, if nobody else owns the code.
+  // Someone who practiced before signing in keeps that progress, if nobody else owns the code.
   const kept = adopt && d.prepare("SELECT 1 FROM learners WHERE code = ?").get(adopt) && !userByLearner(adopt) ? adopt : null;
   const learner = kept ?? newLearnerCode();
   if (!kept) d.prepare("INSERT INTO learners (code, created_at) VALUES (?, ?)").run(learner, Date.now());
@@ -172,7 +172,7 @@ export const enrolledCourseIds = (learnerCode: string) =>
   (db().prepare("SELECT course_id FROM enrollments WHERE learner = ? ORDER BY joined_at").all(learnerCode) as { course_id: string }[]).map((r) => r.course_id);
 
 /**
- * Whether this learner may practise the course. The demo course has no owner and is open to everyone;
+ * Whether this learner may practice the course. The demo course has no owner and is open to everyone;
  * any other course needs its join code first. Its lecturer may always try it.
  */
 export function allowed(learnerCode: string, courseId: string): boolean {

@@ -128,3 +128,9 @@
 .sx-statement.sx-tried { opacity: 0.6; cursor: default; }
 .sx-statement.sx-found { border-color: var(--sx-accent); text-decoration: line-through; text-decoration-color: var(--sx-accent); }
 .sx-statement:disabled { cursor: default; }
+
+/* The checklist is a hint the student opens, or that opens after a wrong attempt. */
+.sx-hint { margin-top: 10px; }
+.sx-hint .sx-steps { margin-top: 8px; animation: sx-open 0.2s ease-out; }
+@keyframes sx-open { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sx-hint .sx-steps { animation: none; } }

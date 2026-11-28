@@ -71,14 +71,14 @@ function learner(code: string) {
   if (!row) throw new Refused("That learner code isn't known. Call start_practice to get one.");
 }
 
-/** The course, if this learner may practise it: the open demo course, or one they joined with its code. */
+/** The course, if this learner may practice it: the open demo course, or one they joined with its code. */
 function courseFor(learnerCode: string, courseId: string): Course {
   const c = course(courseId);
   if (!allowed(learnerCode, c.id)) throw new Refused("You haven't joined that course. Use join_course with the code from your lecturer.");
   return c;
 }
 
-/** The courses a learner can practise: the open demo course, the ones they joined, and (for a lecturer) their own. */
+/** The courses a learner can practice: the open demo course, the ones they joined, and (for a lecturer) their own. */
 export function listCourses(via: Via, learnerCode?: string) {
   return step(via, "list_courses", { learner: learnerCode }, () => {
     const mine = learnerCode ? enrolledCourseIds(learnerCode) : [];
@@ -92,7 +92,7 @@ export function listCourses(via: Via, learnerCode?: string) {
   });
 }
 
-/** The course a learner most likely means when they name none: the one they practised last, else the last one they joined, else the open one. */
+/** The course a learner most likely means when they name none: the one they practiced last, else the last one they joined, else the open one. */
 export function defaultCourse(learnerCode?: string): string {
   const open = (db().prepare("SELECT id FROM courses WHERE owner IS NULL ORDER BY rowid LIMIT 1").get() as { id: string }).id;
   if (!learnerCode) return open;
@@ -191,7 +191,7 @@ function view(r: ExerciseRow) {
   };
 }
 
-/** Picks what to practise next: first what was just missed, then the weakest concept, harder as it goes. */
+/** Picks what to practice next: first what was just missed, then the weakest concept, harder as it goes. */
 function choose(code: string, c: Course, wanted?: string): { conceptId: string; level: Level; focus?: string; why: string } {
   const rows = exercisesOf(code, c.id);
   const progress = progressOf(code, c);
@@ -223,7 +223,7 @@ function choose(code: string, c: Course, wanted?: string): { conceptId: string; 
     : weakest;
   return {
     conceptId: next.conceptId, level: next.level,
-    why: next.solved ? "This is your weakest concept so far, one level harder than last time." : "You haven't practised this concept yet.",
+    why: next.solved ? "This is your weakest concept so far, one level harder than last time." : "You haven't practiced this concept yet.",
   };
 }
 
@@ -549,6 +549,8 @@ export function studentOverview(via: Via, learnerCode: string) {
     });
     return {
       courses,
+      /** The course "Continue" goes to: the one practiced last, else the one joined last. */
+      current: defaultCourse(learnerCode),
       totals: {
         solved: solved.length,
         firstTry: solved.filter((r) => r.attempts === 1).length,
