@@ -67,6 +67,14 @@ export function db(): DatabaseSync {
   const d = new DatabaseSync(file);
   d.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 4000;");
   d.exec(SCHEMA);
+  // Columns added after the first release. SQLite has no "add column if not exists".
+  for (const column of ["reflection_tries INTEGER NOT NULL DEFAULT 0"]) {
+    try {
+      d.exec(`ALTER TABLE exercises ADD COLUMN ${column}`);
+    } catch {
+      // Already there.
+    }
+  }
   d.prepare("INSERT INTO courses (id, title, data) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, data = excluded.data")
     .run(demoCourse.id, demoCourse.title, JSON.stringify(demoCourse));
   holder.__db = d;

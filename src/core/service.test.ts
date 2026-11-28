@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { leaks } from "./coach";
+import { leaks, tooVague } from "./coach";
 import { resetDb, db } from "./db";
 import { solution, type ExerciseSpec } from "./exercise";
 import { degree, loopsAt, withValue } from "./graph";
@@ -31,7 +31,13 @@ describe("the learning loop", () => {
     expect(held.needsReflection).toBe(true);
     await expect(submitReflection("web", ex.exerciseId, learnerCode, "idk")).rejects.toThrow();
 
+    // A sentence with no reason in it comes back, and nothing is stored.
+    const vague = await submitReflection("web", ex.exerciseId, learnerCode, "The diagram was wrong because the label was wrong.");
+    expect(vague.accepted).toBe(false);
+    expect((await nextExercise("web", learnerCode, COURSE)).needsReflection).toBe(true);
+
     const done = await submitReflection("web", ex.exerciseId, learnerCode, REFLECTION);
+    if (!done.accepted) throw new Error("expected the reflection to be accepted");
     expect(done.progress.concepts.find((c) => c.conceptId === "degree")).toMatchObject({ solved: 1, firstTry: 1, level: 2 });
     const next = await nextExercise("web", learnerCode, COURSE);
     expect(next.exerciseId).not.toBe(ex.exerciseId);
@@ -64,6 +70,7 @@ describe("the learning loop", () => {
 
     await submitFix("web", ex.exerciseId, learnerCode, solution(specOf(ex.exerciseId)));
     const after = await submitReflection("web", ex.exerciseId, learnerCode, REFLECTION);
+    if (!after.accepted) throw new Error("expected the reflection to be accepted");
     expect(after.next.conceptId).toBe("degree");
 
     ex = await nextExercise("web", learnerCode, COURSE);
@@ -88,6 +95,24 @@ describe("the learning loop", () => {
     const log = recentSteps();
     expect(log.filter((s) => !s.ok).length).toBe(3);
     expect(log.map((s) => s.action)).toContain("submit_fix");
+  });
+});
+
+describe("the reflection check", () => {
+  it("sends back a sentence with no reason, and takes the third try whatever it says", async () => {
+    const { learnerCode } = await startPractice("web", COURSE);
+    const ex = await nextExercise("web", learnerCode, COURSE, "degree");
+    await submitFix("web", ex.exerciseId, learnerCode, solution(specOf(ex.exerciseId)));
+    const empty = "It was just wrong, the label was wrong.";
+    expect((await submitReflection("web", ex.exerciseId, learnerCode, empty)).accepted).toBe(false);
+    expect((await submitReflection("web", ex.exerciseId, learnerCode, empty)).accepted).toBe(false);
+    expect((await submitReflection("web", ex.exerciseId, learnerCode, empty)).accepted).toBe(true);
+  });
+  it("tells a reason from filler", () => {
+    expect(tooVague("It was wrong because the label was wrong.")).toBe(true);
+    expect(tooVague("idk the graph was just bad")).toBe(true);
+    expect(tooVague("A loop has two ends at its vertex, so it counts twice.")).toBe(false);
+    expect(tooVague("The complement kept a pair that G already joins.")).toBe(false);
   });
 });
 

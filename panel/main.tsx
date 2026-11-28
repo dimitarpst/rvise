@@ -25,8 +25,17 @@ function playerApi(app: App): PlayerApi {
     load: (exerciseId) => call("load_exercise", { exerciseId }),
     submit: (exerciseId, learnerCode, graph) => call("submit_fix", { exerciseId, learnerCode, graph }),
     reflect: (exerciseId, learnerCode, text) => call("submit_reflection", { exerciseId, learnerCode, text }),
-    next: (learnerCode, courseId) => call("next_exercise", { learnerCode, courseId }),
-    explain: (exerciseId, learnerCode, question) => call("explain", { exerciseId, learnerCode, question }),
+    // The next exercise is asked for in the chat, so it opens as a new panel under the conversation.
+    // If the host won't take a message from the panel, it opens here instead.
+    next: async (learnerCode, courseId) => {
+      try {
+        const sent = await app.sendMessage({ role: "user", content: [{ type: "text", text: "Next exercise, please." }] });
+        if (!sent.isError) return null;
+      } catch {
+        // Fall through to opening it in place.
+      }
+      return call("next_exercise", { learnerCode, courseId });
+    },
     note: (text) => {
       app.updateModelContext({ content: [{ type: "text", text }] }).catch(() => {});
     },

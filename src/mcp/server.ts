@@ -6,7 +6,7 @@ import * as z from "zod";
 import { app } from "@/config/app";
 import { GraphSchema } from "@/core/graph";
 import {
-  classOverview, explain, getProgress, listCourses, loadExercise, nextExercise, Refused, startPractice, submitFix, submitReflection, type Via,
+  classOverview, exerciseContext, getProgress, listCourses, loadExercise, nextExercise, Refused, startPractice, submitFix, submitReflection, type Via,
 } from "@/core/service";
 
 const PANEL_URI = `ui://${app.mcpServerName}/exercise.html`;
@@ -16,9 +16,9 @@ const INSTRUCTIONS = `${app.displayName} is a study tool: the student learns a l
 How a round goes:
 1. next_exercise opens the exercise as an interactive panel in the chat. The first call needs no learner code: it returns one. Pass that same learnerCode on every later call in this conversation.
 2. The student fixes the diagram by hand in the panel and submits it there. You can't see the diagram and you can't submit for them, on purpose.
-3. If the fix is wrong, the panel shows which step of the reasoning broke and a hint. If the student asks you for help, call explain with their question; it answers in the context of this exercise. Don't solve it for them and don't guess where the mistake is.
-4. When the diagram is fixed, the student writes one sentence on why it was wrong, in the panel or to you (then call submit_reflection with their own words, unchanged).
-5. Then call next_exercise again. It picks the next exercise from what the student just got wrong.
+3. If the fix is wrong, the panel shows which step of the reasoning broke and a hint. If the student asks you anything about the exercise, call exercise_context first and answer from what it returns: the concept, the part of the lecture, and what they have tried. You answer, in your own words. Don't solve it for them and don't guess where the mistake is.
+4. When the diagram is fixed, the student writes one sentence on why it was wrong, in the panel or to you (then call submit_reflection with their own words, unchanged). A sentence with no reason in it comes back with a question for the student; pass that question on.
+5. When the student asks for the next one, in the chat or with the panel's button, call next_exercise again with their learnerCode. It opens a new panel, with an exercise picked from what the student just got wrong.
 
 Keep your own messages short while the panel is open: the work happens in the panel. get_progress shows how the student is doing. class_overview is the lecturer's view: class totals only, no individuals.`;
 
@@ -107,20 +107,19 @@ export function server(): McpServer {
     _meta: { ui: { resourceUri: PANEL_URI, visibility: ["app"] } },
   }, ({ exerciseId, learnerCode, graph }) => answer(() => submitFix("panel", exerciseId, learnerCode, graph)));
 
-  registerAppTool(mcp, "submit_reflection", {
+  mcp.registerTool("submit_reflection", {
     title: "Submit the reflection",
-    description: "Stores the student's one-sentence reflection on a solved exercise (why was the diagram wrong?) and returns feedback on it, their progress and what comes next. Pass the student's own words unchanged; never write the reflection for them.",
+    description: "Stores the student's one-sentence reflection on a solved exercise (why was the diagram wrong?). If the sentence gives a reason it returns accepted: true with feedback, their progress and what comes next. If it gives no reason (accepted: false) it returns a question to pass on to the student, who then tries again. Pass the student's own words unchanged; never write or improve the reflection for them.",
     inputSchema: z.object({ exerciseId: EXERCISE, learnerCode: LEARNER, text: z.string().min(1).max(600).describe("The student's sentence, in their words.") }),
     annotations: WRITES,
-    _meta: { ui: { resourceUri: PANEL_URI, visibility: ["model", "app"] } },
   }, ({ exerciseId, learnerCode, text }) => answer(() => submitReflection(via, exerciseId, learnerCode, text)));
 
-  mcp.registerTool("explain", {
-    title: "Explain, in context",
-    description: "Answers the student's question about the exercise they are on. It knows the concept, the part of the lecture it comes from, and what the student has tried and got wrong. Until the exercise is solved it will not say where the mistake is. Use this instead of explaining from your own knowledge, and relay its answer.",
-    inputSchema: z.object({ exerciseId: EXERCISE, learnerCode: LEARNER, question: z.string().min(1).max(600).describe("The student's question, in their words.") }),
+  mcp.registerTool("exercise_context", {
+    title: "Context for answering the student",
+    description: "Call this before you answer any question the student asks about their exercise. Returns the concept, where the lecture covers it, the reasoning steps, and every attempt so far with the step that broke and the wrong idea it suggests. You then answer the student yourself, from this. Until the exercise is solved it does not include where the mistake is, and you must not guess it.",
+    inputSchema: z.object({ exerciseId: EXERCISE, learnerCode: LEARNER }),
     annotations: READ_ONLY,
-  }, ({ exerciseId, learnerCode, question }) => answer(() => explain(via, exerciseId, learnerCode, question)));
+  }, ({ exerciseId, learnerCode }) => answer(() => exerciseContext(via, exerciseId, learnerCode)));
 
   mcp.registerTool("get_progress", {
     title: "Progress",

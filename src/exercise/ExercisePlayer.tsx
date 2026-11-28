@@ -30,6 +30,8 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const [sentBack, setSentBack] = useState<string | null>(null);
+  const [handedOn, setHandedOn] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -84,6 +86,12 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
     e.preventDefault();
     run(async () => {
       const result = await api.reflect(ex.exerciseId, ex.learnerCode, reflection);
+      if (!result.accepted) {
+        setSentBack(result.feedback);
+        api.note?.(`The student's reflection "${reflection.trim()}" gave no reason, so the panel sent it back with: ${result.feedback}`);
+        return;
+      }
+      setSentBack(null);
       setDone(result);
       api.note?.(`The student wrote their reflection: "${reflection.trim()}". Feedback shown: ${result.feedback} Next up: ${result.next.title}, level ${result.next.level}.`);
     });
@@ -92,13 +100,17 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
   const openNext = () =>
     run(async () => {
       const opened = await api.next(ex.learnerCode, ex.courseId);
+      if (!opened) {
+        setHandedOn(true);
+        return;
+      }
       api.note?.(`The panel opened the next exercise: "${opened.concept.title}", level ${opened.level}, exerciseId ${opened.exerciseId}. ${opened.why}`);
       onNext(opened.exerciseId);
     });
 
   const ask = (e: FormEvent) => {
     e.preventDefault();
-    if (!question.trim()) return;
+    if (!question.trim() || !api.explain) return;
     setAsking(true);
     setError(null);
     api.explain(ex.exerciseId, ex.learnerCode, question).then(
@@ -163,6 +175,7 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
           {right && <p>{right.whatWasWrong}</p>}
           <label htmlFor={`r-${ex.exerciseId}`}>In one sentence: why was the diagram wrong?</label>
           <textarea id={`r-${ex.exerciseId}`} rows={2} maxLength={600} value={reflection} onChange={(e) => setReflection(e.target.value)} placeholder="It was wrong because…" />
+          {sentBack && <p className="sx-back" role="status">{sentBack}</p>}
           <div className="sx-actions">
             <button type="submit" className="sx-button" disabled={busy || reflection.trim().length < 12}>{busy ? "Saving…" : "Save reflection"}</button>
           </div>
@@ -184,16 +197,20 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
               ))}
             </ul>
           )}
-          <div className="sx-actions">
-            <button type="button" className="sx-button" disabled={busy} onClick={openNext}>{busy ? "Opening…" : "Next exercise"}</button>
-            {done && <span className="sx-muted">{done.next.title}, level {done.next.level}. {done.next.why}</span>}
-          </div>
+          {handedOn ? (
+            <p className="sx-muted">Asked for in the chat. The next exercise opens below.</p>
+          ) : (
+            <div className="sx-actions">
+              <button type="button" className="sx-button" disabled={busy} onClick={openNext}>{busy ? "Opening…" : "Next exercise"}</button>
+              {done && <span className="sx-muted">{done.next.title}, level {done.next.level}. {done.next.why}</span>}
+            </div>
+          )}
         </div>
       )}
 
       {error && <p className="sx-error" role="alert">{error}</p>}
 
-      {!reflected && (
+      {!reflected && api.explain && (
         <form className="sx-ask" onSubmit={ask}>
           <input value={question} maxLength={600} onChange={(e) => setQuestion(e.target.value)} placeholder="Stuck? Ask about this exercise" aria-label="Ask about this exercise" />
           <button type="submit" className="sx-chip" disabled={asking || !question.trim()}>{asking ? "…" : "Ask"}</button>

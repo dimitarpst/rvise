@@ -13,7 +13,7 @@ export type Via = "mcp" | "panel" | "web";
 
 type ExerciseRow = {
   id: string; learner: string; course_id: string; concept_id: string; spec: string; planted: string; status: "open" | "solved";
-  attempts: number; misconception: string | null; reflection: string | null; reflection_feedback: string | null;
+  attempts: number; misconception: string | null; reflection: string | null; reflection_feedback: string | null; reflection_tries: number;
   created_at: number; solved_at: number | null;
 };
 
@@ -287,7 +287,9 @@ export function submitFix(via: Via, exerciseId: string, learnerCode: string, gra
   });
 }
 
-/** Takes the one-sentence reflection that closes an exercise, and answers it. */
+const MAX_REFLECTION_RETRIES = 2;
+
+/** Takes the one-sentence reflection that closes an exercise. A sentence with no reason in it is sent back. */
 export function submitReflection(via: Via, exerciseId: string, learnerCode: string, text: string) {
   return step(via, "submit_reflection", { learner: learnerCode, exerciseId, input: { text } }, async () => {
     const r = owned(exerciseId, learnerCode);
@@ -301,15 +303,22 @@ export function submitReflection(via: Via, exerciseId: string, learnerCode: stri
     const k = concept(c, r.concept_id);
     const t = templates[spec.template];
     const planted = JSON.parse(r.planted) as Finding;
-    const feedback = await coach.reflection({
-      concept: k, reflection: clean, attempts: r.attempts,
+    // Two sentences may be sent back for having no reason in them. The third is taken as it is.
+    const judged = await coach.reflection({
+      concept: k, reflection: clean, attempts: r.attempts, lenient: r.reflection_tries >= MAX_REFLECTION_RETRIES,
       plantedStep: t.steps[planted.step],
       misconception: r.misconception ? (t.misconceptions[r.misconception] ?? null) : null,
     });
+    if (!judged.accepted) {
+      db().prepare("UPDATE exercises SET reflection_tries = reflection_tries + 1 WHERE id = ?").run(exerciseId);
+      return { accepted: false as const, feedback: judged.feedback, triesLeft: MAX_REFLECTION_RETRIES - r.reflection_tries };
+    }
+    const feedback = judged.feedback;
     db().prepare("UPDATE exercises SET reflection = ?, reflection_feedback = ? WHERE id = ?").run(clean, feedback, exerciseId);
     const progress = progressOf(learnerCode, c);
     const upcoming = choose(learnerCode, c);
     return {
+      accepted: true as const,
       feedback,
       progress,
       next: { conceptId: upcoming.conceptId, title: concept(c, upcoming.conceptId).title, level: upcoming.level, why: upcoming.why },
@@ -342,6 +351,46 @@ export function explain(via: Via, exerciseId: string, learnerCode: string, quest
       secret: solved ? [] : planted.vertices,
     });
     return { answer, source: `${c.lecture}, ${k.source}`, solved };
+  });
+}
+
+/**
+ * What an assistant needs to answer the student's question itself: the exercise, where the lecture covers it,
+ * and what the student has tried. Until the exercise is solved it leaves out where the mistake is,
+ * so the assistant has nothing to give away.
+ */
+export function exerciseContext(via: Via, exerciseId: string, learnerCode: string) {
+  return step(via, "exercise_context", { learner: learnerCode, exerciseId }, () => {
+    const r = owned(exerciseId, learnerCode);
+    const spec = JSON.parse(r.spec) as ExerciseSpec;
+    const c = course(r.course_id);
+    const k = concept(c, r.concept_id);
+    const t = templates[spec.template];
+    const ex = generate(spec);
+    const planted = JSON.parse(r.planted) as Finding;
+    const tries = db().prepare("SELECT correct, step, misconception, planted_fixed FROM attempts WHERE exercise_id = ? ORDER BY id").all(exerciseId) as
+      { correct: number; step: number | null; misconception: string | null; planted_fixed: number }[];
+    const solved = r.status === "solved";
+    return {
+      exerciseId,
+      status: r.status,
+      level: spec.level,
+      concept: { title: k.title, summary: k.summary, source: `${c.lecture}, ${k.source}` },
+      task: ex.task,
+      reasoningSteps: t.steps,
+      attempts: tries.map((a, i) => ({
+        number: i + 1,
+        correct: !!a.correct,
+        brokenStep: a.step === null ? null : t.steps[a.step],
+        suggestsBelief: a.misconception ? (t.misconceptions[a.misconception] ?? null) : null,
+        originalMistakeFixed: !!a.planted_fixed,
+      })),
+      plantedMistake: solved ? `${where(planted)}: ${t.steps[planted.step]}` : null,
+      reflection: r.reflection,
+      howToAnswer: solved
+        ? "The exercise is solved, so you may discuss the mistake openly. Stay with this concept and this part of the lecture."
+        : "Answer in the context of this exercise: say which step of the reasoning to check and how, and point to the part of the lecture. You have not been told where the mistake is, so don't guess a vertex, edge or value, and don't give the answer even if asked. Keep it short; the student is working in the panel.",
+    };
   });
 }
 
