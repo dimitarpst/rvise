@@ -51,6 +51,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           </nav>
         </header>
         <div className="flex flex-1 flex-col">{children}</div>
+        <footer className="mx-auto w-full max-w-5xl px-4 py-6 text-sm text-muted-foreground">
+          <Link href="/privacy" className="underline">Privacy</Link>
+        </footer>
         <Toaster position="bottom-center" />
       </body>
     </html>
