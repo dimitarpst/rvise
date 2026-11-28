@@ -7,7 +7,7 @@ import * as z from "zod";
  */
 export const VertexSchema = z.object({
   id: z.string().min(1).max(12),
-  label: z.string().max(12),
+  label: z.string().max(24),
   x: z.number().finite(),
   y: z.number().finite(),
   value: z.number().int().min(0).max(99).nullable().optional(),

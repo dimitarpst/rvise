@@ -156,11 +156,12 @@ Out for now:
 | Google sign-in | Built, switched on by setting `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` |
 | Courses with a six-character join code; student and lecturer dashboards | Functional |
 | Lecture upload (PDF, several per course), concepts read from it, lecturer review | Functional. PDFs with text only; scanned slides aren't read |
-| A second exercise type for any lecture: find the false sentence | Functional |
+| A diagram exercise for any lecture: a process from the slides as boxes and arrows, one arrow wrong | Functional |
+| An exercise type for concepts with no diagram: find the false sentence | Functional |
 | Answers grounded in the slide text, with slide numbers; lecture search | Functional |
 | Lecturer class view and step log | Functional |
 | The demo course | Preloaded: its five concepts were written by hand; its slides were loaded with `scripts/add-lecture.mts` |
-| Diagram exercises for a new lecture | Only where a concept matches one of the five graph theory types. Other concepts get the sentence exercise |
+| Diagram exercises for a new lecture | The five graph theory types where a concept matches one; a flow diagram where the slides show a process of 4 to 6 steps; the sentence exercise otherwise |
 | Connecting an assistant to an account | By a personal code the student says once. No OAuth on the connector yet |
 | Editing a concept or sentence as a lecturer | Remove only, no editing yet |
 
@@ -187,7 +188,7 @@ Sign-in needs `AUTH_SECRET` (any long random string). Google sign-in appears whe
 
 `npm test` runs the tests:
 
-- every diagram type at every level over 40 seeds (exactly one mistake, a one-edit fix, the same exercise for the same seed), and the sentence exercise over 60 seeds per level;
+- every diagram type at every level over 40 seeds (exactly one mistake, a one-edit fix, the same exercise for the same seed), and the sentence and flow exercises over 60 seeds per level;
 - both learner paths through the whole loop, refusals, the step log and the hint filter;
 - accounts, join codes, and who may see or change what;
 - what is kept and dropped from a model's reading of a lecture, lecture search, and the sealed slide text;

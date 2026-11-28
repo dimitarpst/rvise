@@ -16,6 +16,15 @@ const unit = (dx: number, dy: number): Point => {
 };
 /** Direction pointing away from the middle of the canvas, for placing loops and labels. */
 const outward = (v: Point): Point => (Math.hypot(v.x - W / 2, v.y - H / 2) < 4 ? { x: 0, y: -1 } : unit(v.x - W / 2, v.y - H / 2));
+/** A label too long for a pill is drawn as a box: a step of a process rather than a vertex. */
+const boxed = (v: Vertex) => v.label.length > 4;
+const half = (v: Vertex) => (boxed(v) ? { w: Math.max(26, v.label.length * 3.4 + 12), h: 15 } : { w: R, h: R });
+/** How far from a vertex's middle its outline is, going in a direction. A circle for vertices, a rectangle for boxes. */
+const reach = (v: Vertex, dir: Point) => {
+  if (!boxed(v)) return R;
+  const { w, h } = half(v);
+  return Math.min(Math.abs(dir.x) < 1e-6 ? Infinity : w / Math.abs(dir.x), Math.abs(dir.y) < 1e-6 ? Infinity : h / Math.abs(dir.y));
+};
 const pair = (e: Edge) => (e.from <= e.to ? `${e.from}|${e.to}` : `${e.to}|${e.from}`);
 
 /** Path for each edge. Edges sharing a pair fan out as curves; loops sit on the outside of their vertex. */
@@ -44,8 +53,9 @@ function shapes(g: Graph) {
       const to = at.get(edge.to)!;
       const leave = unit(ctrl.x - from.x, ctrl.y - from.y);
       const arrive = unit(ctrl.x - to.x, ctrl.y - to.y);
-      const gap = g.directed ? R + 5 : R;
-      const p0 = { x: from.x + leave.x * R, y: from.y + leave.y * R };
+      const start = reach(from, leave);
+      const gap = reach(to, arrive) + (g.directed ? 5 : 0);
+      const p0 = { x: from.x + leave.x * start, y: from.y + leave.y * start };
       const p1 = { x: to.x + arrive.x * gap, y: to.y + arrive.y * gap };
       out.push({ edge, loop: false, d: `M ${p0.x} ${p0.y} Q ${ctrl.x} ${ctrl.y} ${p1.x} ${p1.y}` });
     });
@@ -116,9 +126,10 @@ export function GraphCanvas(props: {
     const d = drag.current;
     if (!d) return;
     const p = toSvg(e);
-    const x = Math.round(Math.max(R + 6, Math.min(W - R - 6, p.x - d.x)));
-    const y = Math.round(Math.max(R + 6, Math.min(H - R - 6, p.y - d.y)));
     const v = graph.vertices.find((q) => q.id === d.id);
+    const size = v ? half(v) : { w: R, h: R };
+    const x = Math.round(Math.max(size.w + 6, Math.min(W - size.w - 6, p.x - d.x)));
+    const y = Math.round(Math.max(size.h + 6, Math.min(H - size.h - 6, p.y - d.y)));
     if (!v || (!d.moved && Math.hypot(x - v.x, y - v.y) < 4)) return;
     d.moved = true;
     change({ vertices: graph.vertices.map((q) => (q.id === d.id ? { ...q, x, y } : q)) });
@@ -142,8 +153,11 @@ export function GraphCanvas(props: {
   });
 
   const hasValues = graph.vertices.some((v) => v.value !== undefined && v.value !== null);
+  const boxes = graph.vertices.some(boxed);
   const idle = edits.edges
-    ? graph.directed
+    ? boxes
+      ? "Tap an arrow to remove it. Tap a box, then the box it leads to, to draw one. Drag to tidy up."
+      : graph.directed
       ? "Tap the winner, then the loser, to add an arrow. Tap an arrow to remove it. Drag to tidy up."
       : "Tap a vertex, then another, to add an edge. Tap an edge to remove it. Drag to tidy up."
     : edits.values
@@ -183,6 +197,7 @@ export function GraphCanvas(props: {
           const o = outward(v);
           const on = vertex?.id === v.id;
           const wide = v.label.length > 2;
+          const box = boxed(v) ? half(v) : null;
           return (
             <g key={v.id}>
               {hasValues && v.value !== undefined && v.value !== null && (
@@ -199,8 +214,14 @@ export function GraphCanvas(props: {
                 onPointerUp={() => up(v.id)}
                 onPointerCancel={() => (drag.current = null)}
               >
-                {wide ? <rect x={-R - 5} y={-R + 2} width={2 * R + 10} height={2 * R - 4} rx={R - 2} /> : <circle r={R} />}
-                <text dy="0.36em" className={wide ? "sx-wide" : undefined}>{v.label}</text>
+                {box ? (
+                  <rect x={-box.w} y={-box.h} width={2 * box.w} height={2 * box.h} rx={10} />
+                ) : wide ? (
+                  <rect x={-R - 5} y={-R + 2} width={2 * R + 10} height={2 * R - 4} rx={R - 2} />
+                ) : (
+                  <circle r={R} />
+                )}
+                <text dy="0.36em" className={box ? "sx-box" : wide ? "sx-wide" : undefined}>{v.label}</text>
               </g>
             </g>
           );
@@ -219,7 +240,7 @@ export function GraphCanvas(props: {
             </>
           ) : vertex && edits.edges ? (
             <>
-              <span>From {vertex.label}: tap another vertex to add {graph.directed ? "an arrow" : "an edge"}.</span>
+              <span>From {vertex.label}: tap {boxes ? "the box it leads to" : "another vertex"} to add {graph.directed ? "an arrow" : "an edge"}.</span>
               <button type="button" className="sx-link" onClick={() => setSelected(null)}>Cancel</button>
             </>
           ) : edge && edits.edges ? (

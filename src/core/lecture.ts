@@ -2,7 +2,8 @@ import * as z from "zod";
 import { allowed, courseForOwner, saveCourse } from "./accounts";
 import { Refused, step, type Via } from "./base";
 import { ask } from "./coach";
-import type { Concept, Statement } from "./course";
+import type { Concept, Flow, Statement } from "./course";
+import { MAX_FLOW_STEPS, MAX_STEP_LABEL, MIN_FLOW_STEPS } from "./flow";
 import { db } from "./db";
 import { MIN_STATEMENTS } from "./statement";
 import { TEMPLATE_IDS } from "./templates";
@@ -127,6 +128,7 @@ const Proposed = z.object({
     to: z.number().int().min(1),
     kind: z.string(),
     statements: z.array(z.object({ slide: z.number().int(), right: z.string(), wrong: z.string(), why: z.string() })).default([]),
+    flow: z.object({ slide: z.number().int(), steps: z.array(z.string()), arrows: z.array(z.tuple([z.number().int(), z.number().int()])) }).nullish(),
   })).max(20),
 });
 
@@ -141,6 +143,33 @@ export function groundedIn(sentence: string, lecture: string): number {
   if (!words.length) return 0;
   const have = new Set(content(lecture).map(stem));
   return words.filter((w) => have.has(stem(w))).length / words.length;
+}
+
+/** A flow the model proposed, if it holds up: enough distinct short steps that are on the slides, and arrows that join them all. */
+export function flowFrom(raw: { slide: number; steps: string[]; arrows: [number, number][] }, near: string, from: number, to: number): Flow | string {
+  const steps = raw.steps.map((x) => x.trim().replace(/\s+/g, " "));
+  if (steps.length < MIN_FLOW_STEPS || steps.length > MAX_FLOW_STEPS) return `a diagram needs ${MIN_FLOW_STEPS} to ${MAX_FLOW_STEPS} steps`;
+  if (steps.some((x) => x.length < 2 || x.length > MAX_STEP_LABEL)) return "a step name is too long for a box";
+  if (new Set(steps.map((x) => x.toLowerCase())).size !== steps.length) return "two steps have the same name";
+  if (steps.some((x) => groundedIn(x, near) < 0.5 && !near.toLowerCase().includes(x.toLowerCase()))) return "a step can't be found on the slide";
+  const seen = new Set<string>();
+  const arrows: [number, number][] = [];
+  for (const [a, b] of raw.arrows) {
+    if (a === b || a < 0 || b < 0 || a >= steps.length || b >= steps.length || seen.has(`${a}>${b}`)) continue;
+    seen.add(`${a}>${b}`);
+    arrows.push([a, b]);
+  }
+  if (arrows.length < steps.length - 1 || arrows.length > steps.length + 2) return "the arrows don't make one diagram";
+  // Every step has to hang together with the rest, or the picture is two pictures.
+  const reach = new Set([0]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [a, b] of arrows) {
+      if (reach.has(a) !== reach.has(b)) { reach.add(a); reach.add(b); grew = true; }
+    }
+  }
+  if (reach.size !== steps.length) return "a step isn't joined to the others";
+  return { slide: raw.slide >= from && raw.slide <= to ? raw.slide : from, steps, arrows };
 }
 
 const slug = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "concept";
@@ -173,6 +202,15 @@ export function conceptsFrom(raw: string, pages: string[], file: string, taken: 
       concepts.push({ ...base, template: diagram });
       continue;
     }
+    if (p.kind === "flow" && p.flow) {
+      const flow = flowFrom(p.flow, pages.slice(from - 1, to).join(" "), from, to);
+      if (typeof flow !== "string") {
+        ids.add(id);
+        concepts.push({ ...base, template: "flow", flow });
+        continue;
+      }
+      dropped.push(`"${p.title}": no diagram (${flow}).`);
+    }
     const seen = new Set<string>();
     const statements: Statement[] = [];
     for (const s of p.statements) {
@@ -199,13 +237,14 @@ export function conceptsFrom(raw: string, pages: string[], file: string, taken: 
 
 const PROMPT = `You turn the slides of one university lecture into study material. Reply with one JSON object and nothing else.
 
-{"concepts":[{"title":"...","summary":"...","from":3,"to":5,"kind":"statement","statements":[{"slide":4,"right":"...","wrong":"...","why":"..."}]}]}
+{"concepts":[{"title":"...","summary":"...","from":3,"to":5,"kind":"statement","flow":null,"statements":[{"slide":4,"right":"...","wrong":"...","why":"..."}]}]}
 
 - Pick the 4 to 8 most important concepts of the lecture, in lecture order. "from" and "to" are the first and last slide that cover the concept.
 - "summary" is one sentence: the rule a student has to know.
 - "kind" is "statement", unless the concept is exactly one of these, which have a ready-made diagram exercise:
   "degree" (degree of a vertex in a graph, loops count twice), "complement" (complement of a simple graph), "bipartite" (complete bipartite graphs),
   "hypercube" (hypercube graphs on binary strings), "tournament" (tournaments as orientations of complete graphs). Use each of these at most once. For these, leave "statements" empty.
+- "kind" is "flow" when the slides present the concept as a process, a cycle, a pipeline, a funnel or stages in a fixed order with ${MIN_FLOW_STEPS} to ${MAX_FLOW_STEPS} steps. Then give "flow": {"slide":4,"steps":["Step one","Step two"],"arrows":[[0,1],[1,2]]}. Each step is a name of at most ${MAX_STEP_LABEL} characters taken from the slide. An arrow [a,b] means step a leads to step b (positions in "steps", from 0). For a cycle, add the arrow from the last step back to the first. Also give "statements" for it, as a fallback.
 - For "statement" concepts give 5 or 6 statements. "right" is one claim the slide itself makes, as a full sentence that can be understood on its own, using the slide's own terms. No sentence about an example's specific labels.
 - "wrong" is the same sentence with exactly one thing changed (a number, a word, a direction, "at least" for "at most") so that it clearly contradicts the lecture. Keep the rest word for word. It must not be obviously absurd.
 - "why" is one sentence saying what the lecture says instead.

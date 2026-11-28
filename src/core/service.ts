@@ -6,6 +6,7 @@ import { coach } from "./coach";
 import type { Concept, Course, Statement } from "./course";
 import { db } from "./db";
 import { check, generate, type ExerciseSpec } from "./exercise";
+import { buildFlow, checkFlow, flowSteps, flowTask, type FlowPlant, type FlowSpec } from "./flow";
 import { GraphSchema, type Graph } from "./graph";
 import { excerpts } from "./lecture";
 import { buildStatements, statementSteps, statementTask, type StatementSpec } from "./statement";
@@ -21,9 +22,9 @@ type ExerciseRow = {
   created_at: number; solved_at: number | null;
 };
 
-type AnySpec = ExerciseSpec | StatementSpec;
+type AnySpec = ExerciseSpec | StatementSpec | FlowSpec;
 
-const misText = (k: Concept, code: string) => (k.template === "statement" ? code : (templates[k.template].misconceptions[code] ?? code));
+const misText = (k: Concept, code: string) => (k.template === "statement" || k.template === "flow" ? code : (templates[k.template].misconceptions[code] ?? code));
 const where = (f: Finding) => (f.vertices.length === 1 ? `vertex ${f.vertices[0]}` : `the pair ${f.vertices.join(" and ")}`);
 
 /** What both kinds of exercise have in common, so the rest of this file doesn't care which one it holds. */
@@ -37,6 +38,18 @@ function shape(r: ExerciseRow, k: Concept) {
       /** The rule the planted mistake broke, in words. Only for after the exercise is solved. */
       plantedStep: `The lecture says, on slide ${planted.slide}: "${planted.right}" ${planted.why}`,
       plantedAt: `the sentence "${planted.wrong}". The lecture says, on slide ${planted.slide}: "${planted.right}" ${planted.why}`,
+      secret: [] as string[],
+    };
+  }
+  if (spec.template === "flow") {
+    const planted = JSON.parse(r.planted) as FlowPlant;
+    const name = (id: string) => spec.graph.vertices.find((v) => v.id === id)?.label ?? id;
+    const says = `In the lecture (slide ${planted.slide}), "${name(planted.was[0])}" leads to "${name(planted.was[1])}".`;
+    return {
+      kind: "flow" as const, spec, planted, title: k.title, task: flowTask(k), steps: [...flowSteps] as string[],
+      edits: { edges: true, values: false }, misconceptions: {} as Record<string, string>,
+      plantedStep: says,
+      plantedAt: `the arrow from "${name(planted.shown[0])}" to "${name(planted.shown[1])}". ${says}`,
       secret: [] as string[],
     };
   }
@@ -178,13 +191,13 @@ function view(r: ExerciseRow) {
     learnerCode: r.learner,
     courseId: c.id,
     concept: { conceptId: k.id, title: k.title, source: `${c.lecture}, ${k.source}` },
-    /** "diagram": repair a drawing. "statement": find the sentence that isn't what the lecture says. */
+    /** "diagram" and "flow": repair a drawing. "statement": find the sentence that isn't what the lecture says. */
     kind: x.kind,
     level: x.spec.level,
     title: x.title,
     task: x.task,
     steps: x.steps,
-    edits: x.kind === "diagram" ? x.edits : { edges: false, values: false },
+    edits: x.kind === "statement" ? { edges: false, values: false } : x.edits,
     status: r.status,
     attempts: r.attempts,
     needsReflection: r.status === "solved" && !r.reflection,
@@ -240,10 +253,14 @@ export function nextExercise(via: Via, learnerCode: string, courseId: string, co
     const k = concept(c, pick.conceptId);
     const seed = randomBytes(4).readUInt32BE(0);
     let spec: AnySpec;
-    let planted: Finding | Statement;
+    let planted: Finding | Statement | FlowPlant;
+    const before = exercisesOf(learnerCode, c.id).filter((r) => r.concept_id === k.id).at(-1);
     if (k.template === "statement") {
-      const before = exercisesOf(learnerCode, c.id).filter((r) => r.concept_id === k.id).at(-1);
       ({ spec, planted } = buildStatements(k, pick.level, seed, before ? (JSON.parse(before.planted) as Statement).id : undefined));
+    } else if (k.template === "flow") {
+      // Not the same arrow twice in a row.
+      const last = before ? (JSON.parse(before.planted) as FlowPlant).was : undefined;
+      ({ spec, planted } = buildFlow(k, pick.level, seed, last?.join(">")));
     } else {
       spec = { template: k.template, level: pick.level, seed, ...(pick.focus ? { focus: pick.focus } : {}) };
       planted = generate(spec).planted;
@@ -262,10 +279,11 @@ export function loadExercise(via: Via, exerciseId: string) {
     const x = shape(r, concept(course(r.course_id), r.concept_id));
     const last = db().prepare("SELECT graph FROM attempts WHERE exercise_id = ? ORDER BY id DESC LIMIT 1").get(exerciseId) as { graph: string } | undefined;
     const ex = x.kind === "diagram" ? x.ex : null;
+    const drawing = x.kind === "flow" ? x.spec.graph : (ex?.broken ?? null);
     return {
       ...view(r),
-      graph: ex?.broken ?? null,
-      lastSubmitted: ex && last ? (JSON.parse(last.graph) as Graph) : null,
+      graph: drawing,
+      lastSubmitted: drawing && last ? (JSON.parse(last.graph) as Graph) : null,
       reference: ex?.reference ?? null,
       referenceTitle: ex?.referenceTitle ?? null,
       /** For a statement exercise: the sentences, one of which was changed, and the ones already tried. */
@@ -310,6 +328,45 @@ function submitPick(r: ExerciseRow, c: Course, k: Concept, spec: StatementSpec, 
   };
 }
 
+/** Grades a repaired flow diagram against the lecture's arrows. */
+function submitFlow(r: ExerciseRow, c: Course, k: Concept, spec: FlowSpec, answer: unknown) {
+  const parsed = GraphSchema.safeParse(answer);
+  if (!parsed.success) throw new Refused("That isn't a valid diagram.");
+  const planted = JSON.parse(r.planted) as FlowPlant;
+  const verdict = checkFlow(spec, planted, parsed.data);
+  if (verdict.rejected) throw new Refused(verdict.rejected);
+  const attempt = r.attempts + 1;
+  const d = db();
+  d.prepare("INSERT INTO attempts (exercise_id, learner, at, graph, correct, step, misconception, planted_fixed) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)")
+    .run(r.id, r.learner, Date.now(), JSON.stringify(parsed.data), verdict.correct ? 1 : 0, verdict.correct ? null : 0, verdict.plantedFixed ? 1 : 0);
+  d.prepare("UPDATE exercises SET attempts = ?, status = ?, solved_at = ? WHERE id = ?").run(attempt, verdict.correct ? "solved" : "open", verdict.correct ? Date.now() : null, r.id);
+  const source = `${c.lecture}, ${k.source}`;
+  if (verdict.correct) {
+    const name = (id: string) => spec.graph.vertices.find((v) => v.id === id)?.label ?? id;
+    return {
+      correct: true as const, attempt,
+      whatWasWrong: `The arrow from "${name(planted.shown[0])}" to "${name(planted.shown[1])}" was the planted mistake. In the lecture (slide ${planted.slide}), "${name(planted.was[0])}" leads to "${name(planted.was[1])}".`,
+      concept: k.summary, source,
+      next: "Now write one sentence: why does that step lead to the other?",
+      needsReflection: true,
+    };
+  }
+  const hint = verdict.unchanged
+    ? "Nothing was changed yet. Exactly one arrow is wrong."
+    : verdict.plantedFixed
+      ? "The original mistake is fixed, but another arrow no longer matches the lecture."
+      : verdict.introduced
+        ? "That change made another arrow wrong, and the original mistake is still there."
+        : verdict.wrongRemoved
+          ? "The wrong arrow is gone. Now draw the arrow that belongs in its place."
+          : `The wrong arrow is still there. Follow the steps in order on ${k.source} and check each arrow against it.`;
+  return {
+    correct: false as const, attempt, unchanged: verdict.unchanged, originalMistakeFixed: verdict.plantedFixed, newMistakes: verdict.introduced,
+    brokenStep: { number: 1, text: flowSteps[0] as string },
+    hint, source,
+  };
+}
+
 /** Grades a submitted answer: a repaired diagram, or the sentence picked as false. The rule decides; the model only words the hint. */
 export function submitFix(via: Via, exerciseId: string, learnerCode: string, graph: unknown) {
   return step(via, "submit_fix", { learner: learnerCode, exerciseId, input: { graph } }, async () => {
@@ -319,6 +376,7 @@ export function submitFix(via: Via, exerciseId: string, learnerCode: string, gra
     const k = concept(c, r.concept_id);
     const spec = JSON.parse(r.spec) as AnySpec;
     if (spec.template === "statement") return submitPick(r, c, k, spec, graph);
+    if (spec.template === "flow") return submitFlow(r, c, k, spec, graph);
     const parsed = GraphSchema.safeParse(graph);
     if (!parsed.success) throw new Refused("That isn't a valid diagram.");
     const t = templates[spec.template];
@@ -407,8 +465,8 @@ export function explain(via: Via, exerciseId: string, learnerCode: string, quest
     const tries = db().prepare("SELECT correct, step, misconception, planted_fixed FROM attempts WHERE exercise_id = ? ORDER BY id").all(exerciseId) as
       { correct: number; step: number | null; misconception: string | null; planted_fixed: number }[];
     const solved = r.status === "solved";
-    // In a statement exercise the slide text is the answer, so the model doesn't get it until the exercise is solved.
-    const sealed = x.kind === "statement" && !solved;
+    // In a statement or flow exercise the slide text is the answer, so the model doesn't get it until the exercise is solved.
+    const sealed = x.kind !== "diagram" && !solved;
     const answer = await coach.explain({
       concept: sealed ? { ...k, summary: "" } : k, lecture: c.lecture, task: x.task, steps: x.steps, question: question.trim().slice(0, 600), solved,
       slides: sealed ? [] : excerpts(c.id, k),
@@ -439,8 +497,8 @@ export function exerciseContext(via: Via, exerciseId: string, learnerCode: strin
     const tries = db().prepare("SELECT correct, step, misconception, planted_fixed FROM attempts WHERE exercise_id = ? ORDER BY id").all(exerciseId) as
       { correct: number; step: number | null; misconception: string | null; planted_fixed: number }[];
     const solved = r.status === "solved";
-    // In a statement exercise the slide text is the answer, so the assistant doesn't get it until the exercise is solved.
-    const sealed = x.kind === "statement" && !solved;
+    // In a statement or flow exercise the slide text is the answer, so the assistant doesn't get it until the exercise is solved.
+    const sealed = x.kind !== "diagram" && !solved;
     return {
       exerciseId,
       status: r.status,
@@ -461,7 +519,7 @@ export function exerciseContext(via: Via, exerciseId: string, learnerCode: strin
       plantedMistake: solved ? x.plantedAt : null,
       reflection: r.reflection,
       howToAnswer: sealed
-        ? "The student has to find the one sentence that isn't what the lecture says. Checking the sentences against the lecture is the exercise, so you are given neither the slide text nor the answer until it is solved. Send the student to the slides named in the source. Don't say which sentence is false, and don't settle it from your own knowledge of the subject either."
+        ? "The student has to find the one thing in the exercise that isn't what the lecture says. Checking it against the lecture is the exercise, so you are given neither the slide text nor the answer until it is solved. Send the student to the slides named in the source. Don't say what is wrong, and don't settle it from your own knowledge of the subject either."
         : solved
         ? "The exercise is solved, so you may discuss the mistake openly. Stay with this concept and this part of the lecture."
         : "Answer in the context of this exercise: say which step of the reasoning to check and how, and point to the part of the lecture. You have not been told where the mistake is, so don't guess a vertex, edge, value or sentence, and don't give the answer even if asked. Keep it short; the student is working in the panel.",

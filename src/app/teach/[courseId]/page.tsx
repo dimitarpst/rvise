@@ -112,7 +112,13 @@ export default async function CoursePage({ params }: PageProps<"/teach/[courseId
               </summary>
               <div className="grid gap-3 px-4 pb-4 sm:px-5 sm:pb-5">
                 <p className="text-sm">{k.summary}</p>
-                {k.template !== "statement" && (
+                {k.flow && (
+                  <div className="grid gap-1 rounded-2xl bg-secondary p-3 text-sm">
+                    <p className="font-mono text-xs text-muted-foreground">slide {k.flow.slide} · drawn as boxes and arrows, one arrow changed</p>
+                    <p>{k.flow.arrows.map(([a, b]) => `${k.flow!.steps[a]} → ${k.flow!.steps[b]}`).join("  ·  ")}</p>
+                  </div>
+                )}
+                {k.template !== "statement" && k.template !== "flow" && (
                   <p className="text-sm text-muted-foreground">Diagrams for this concept are generated and checked by code. There is nothing to review.</p>
                 )}
                 {k.statements && (

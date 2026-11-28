@@ -11,20 +11,32 @@ export type Statement = {
   why: string;
 };
 
+/** A process from the lecture: its steps in order, and which step leads to which (by position in `steps`). */
+export type Flow = {
+  slide: number;
+  steps: string[];
+  arrows: [number, number][];
+};
+
 export type Concept = {
   id: string;
   title: string;
   /** Where the lecture covers it, so feedback can point the student back to the source. */
   source: string;
   summary: string;
-  /** A diagram exercise type, or "statement" for a concept practiced by finding the false sentence. */
-  template: TemplateId | "statement";
+  /**
+   * How the concept is practiced: one of the hand-written diagram types, "flow" for a process drawn as
+   * boxes and arrows, or "statement" for finding the false sentence.
+   */
+  template: TemplateId | "statement" | "flow";
   /** For a concept read from an uploaded lecture: the file and the slides it is on. */
   file?: string;
   from?: number;
   to?: number;
   /** Only for the "statement" kind. */
   statements?: Statement[];
+  /** Only for the "flow" kind. */
+  flow?: Flow;
 };
 
 export type Course = { id: string; title: string; lecture: string; concepts: Concept[] };

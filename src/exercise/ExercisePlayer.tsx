@@ -170,7 +170,7 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
         </figure>
       </div>}
 
-      {!ex.statements && !solved && (
+      {ex.kind === "diagram" && !solved && (
         <div className="sx-hint">
           <button type="button" className="sx-link" aria-expanded={checklist} onClick={() => setChecklist(!checklist)}>
             {checklist ? "Hide the checklist" : "Stuck? Show the checklist"}
@@ -189,7 +189,7 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
         <div className="sx-note sx-note-wrong" role="status">
           <b>
             Attempt {wrong.attempt}
-            {ex.statements ? ": not that one" : wrong.brokenStep ? `: step ${wrong.brokenStep.number} didn't hold` : ""}
+            {ex.statements ? ": not that one" : ex.kind === "flow" ? ": not yet" : wrong.brokenStep ? `: step ${wrong.brokenStep.number} didn't hold` : ""}
           </b>
           <p>{wrong.hint}</p>
         </div>
@@ -208,7 +208,7 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
       {solved && !reflected && (
         <form className="sx-note sx-note-right" onSubmit={saveReflection}>
           <b>{ex.statements ? "Found" : "Fixed"}{attempts > 1 ? ` on attempt ${attempts}` : " on the first try"}.</b>
-          <label htmlFor={`r-${ex.exerciseId}`}>{ex.statements ? "In one sentence: what should it say, and why?" : "In one sentence: why was the diagram wrong?"}</label>
+          <label htmlFor={`r-${ex.exerciseId}`}>{ex.statements ? "In one sentence: what should it say, and why?" : ex.kind === "flow" ? "In one sentence: why does that step lead to the other?" : "In one sentence: why was the diagram wrong?"}</label>
           <textarea id={`r-${ex.exerciseId}`} rows={2} maxLength={600} value={reflection} onChange={(e) => setReflection(e.target.value)} placeholder={ex.statements ? "It should say…" : "It was wrong because…"} />
           <div className="sx-actions">
             <button type="submit" className="sx-button" disabled={busy || !reflection.trim()}>{busy ? "Saving…" : "Save reflection"}</button>
