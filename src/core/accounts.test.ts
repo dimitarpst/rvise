@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  courseByCode, coursesTaught, createCourse, guest, joinCourse, JOIN_CODE_LENGTH, newCodeForCourse, publishCourse, saveCourse, setRole, signIn, userByLearner,
+  courseByCode, coursesTaught, createCourse, deleteCourse, guest, joinCourse, JOIN_CODE_LENGTH, newCodeForCourse, owns, publishCourse, saveCourse, setRole, signIn, userByLearner,
 } from "./accounts";
 import { demoCourse } from "./course";
 import { db, resetDb } from "./db";
-import { classOverview, defaultCourse, getProgress, listCourses, nextExercise, startPractice } from "./service";
+import { lectureFiles, storeSlides } from "./lecture";
+import { classOverview, defaultCourse, getProgress, listCourses, loadExercise, nextExercise, startPractice, submitFix } from "./service";
 
 process.env.DATABASE_FILE = ":memory:";
 process.env.COACH = "off";
@@ -143,12 +144,54 @@ describe("who sees the class", () => {
     await expect(classOverview("web", demoCourse.id)).resolves.toBeTruthy();
   });
 
-  it("lets only the owner change a course", async () => {
-    const { course } = await teaching();
+  it("lets only the owner change or delete a course", async () => {
+    const { lecturer, course } = await teaching();
     const other = await guest("web", "lecturer");
+    const student = await guest("web", "student");
     await expect(saveCourse("web", other.id, course.courseId, { title: "Mine now" })).rejects.toThrow(/your courses/);
     await expect(publishCourse("web", other.id, course.courseId, false)).rejects.toThrow(/your courses/);
     await expect(newCodeForCourse("web", other.id, course.courseId)).rejects.toThrow(/your courses/);
+    await expect(deleteCourse("web", other.id, course.courseId)).rejects.toThrow(/your courses/);
+    await expect(deleteCourse("web", student.id, course.courseId)).rejects.toThrow(/your courses/);
+    await expect(deleteCourse("web", lecturer.id, demoCourse.id)).rejects.toThrow(/your courses/);
+  });
+
+  it("lets a lecturer delete a draft course", async () => {
+    const lecturer = await guest("web", "lecturer");
+    const draft = await createCourse("web", lecturer.id, "Temporary Draft");
+    expect(owns(lecturer.id, draft.courseId)).toBe(true);
+    expect(coursesTaught(lecturer.id).map((c) => c.courseId)).toEqual([draft.courseId]);
+
+    const removed = await deleteCourse("web", lecturer.id, draft.courseId);
+    expect(removed).toEqual({ courseId: draft.courseId, title: "Temporary Draft" });
+    expect(owns(lecturer.id, draft.courseId)).toBe(false);
+    expect(coursesTaught(lecturer.id)).toEqual([]);
+    await expect(deleteCourse("web", lecturer.id, draft.courseId)).rejects.toThrow(/your courses/);
+  });
+
+  it("deletes a published course together with its slides, enrollments, exercises, and attempts", async () => {
+    const { lecturer, course } = await teaching();
+    storeSlides(course.courseId, "Week 1", ["Slide one about graphs and degrees", "Slide two about complements"]);
+    const student = await guest("web", "student");
+    await joinCourse("web", student.learner, course.joinCode);
+    const ex = await nextExercise("web", student.learner, course.courseId);
+    const loaded = await loadExercise("web", ex.exerciseId);
+    await submitFix("web", ex.exerciseId, student.learner, loaded.graph);
+
+    expect(lectureFiles(course.courseId)).toHaveLength(1);
+    expect((db().prepare("SELECT COUNT(*) AS n FROM attempts WHERE exercise_id = ?").get(ex.exerciseId) as { n: number }).n).toBe(1);
+
+    await deleteCourse("web", lecturer.id, course.courseId);
+
+    expect(coursesTaught(lecturer.id)).toEqual([]);
+    expect(courseByCode(course.joinCode)).toBeNull();
+    expect(lectureFiles(course.courseId)).toEqual([]);
+    expect((db().prepare("SELECT COUNT(*) AS n FROM slides_search WHERE course_id = ?").get(course.courseId) as { n: number }).n).toBe(0);
+    expect((db().prepare("SELECT COUNT(*) AS n FROM enrollments WHERE course_id = ?").get(course.courseId) as { n: number }).n).toBe(0);
+    expect((db().prepare("SELECT COUNT(*) AS n FROM exercises WHERE course_id = ?").get(course.courseId) as { n: number }).n).toBe(0);
+    expect((db().prepare("SELECT COUNT(*) AS n FROM attempts WHERE exercise_id = ?").get(ex.exerciseId) as { n: number }).n).toBe(0);
+    expect((await listCourses("web", student.learner)).map((c) => c.courseId)).toEqual([demoCourse.id]);
+    expect(defaultCourse(student.learner)).toBe(demoCourse.id);
   });
 });
 
