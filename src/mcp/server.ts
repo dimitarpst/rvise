@@ -21,8 +21,9 @@ Who the student is:
 ${signedIn
     ? `- The student is signed in to ${app.displayName}: the server already knows who they are, and their progress and courses are the same here and on the website. No tool takes a learner code. Never ask for one, and ignore the learnerCode that results carry.`
     : `- A student with an account tells you their code ("My ${app.displayName} code is abcd-efgh-jkmn"). Pass it as learnerCode on every call: their progress and their courses are then the same here and on the website.
-- Without a code, the first next_exercise makes an anonymous learner and returns a code. Pass that same learnerCode on every later call in this conversation. An anonymous learner can only use the open demo course.`}
+- Without a code, the first next_exercise makes an anonymous learner and returns a code. Pass that same learnerCode on every later call in this conversation. An anonymous learner can use the topics that are open to everyone, and nothing else.`}
 - To get into a lecturer's course, the student gives the ${JOIN_CODE_LENGTH}-character course code: call join_course.
+- A student who has no course of their own and hasn't said what to study picks a topic first: call list_courses, name the topics in one line, and call next_exercise with the courseId of the one they choose. A student who has a course just continues it.
 
 How a round goes:
 1. next_exercise opens the exercise as an interactive panel in the chat. If your app shows no panel, give the student the openInBrowser link from the result: it opens the same exercise on the website.
@@ -92,7 +93,7 @@ export function server(me?: string): McpServer {
 
   mcp.registerTool("list_courses", {
     title: "Courses",
-    description: "The courses this learner can practice, each with its concepts and where the lecture covers them: the open demo course, plus the courses they joined with a course code.",
+    description: "The courses this learner can practice, each with its concepts and where the lecture covers them: the topics open to everyone, plus the courses they joined with a course code. `joined` is true for the learner's own courses and false for a topic that is only on offer.",
     inputSchema: z.object({ ...optional() }),
     annotations: READ_ONLY,
   }, ({ learnerCode }) => answer(async () => ({ courses: await listCourses(via, given(learnerCode)) })));

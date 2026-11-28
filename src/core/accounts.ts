@@ -177,7 +177,7 @@ export function coursesTaught(userId: string) {
 export const courseForOwner = (userId: string, courseId: string) => ownedCourse(userId, courseId);
 
 /** Replaces the course's concepts and lecture name. Only the owner can. */
-export function saveCourse(via: Via, userId: string, courseId: string, change: Partial<Pick<Course, "title" | "lecture" | "concepts">>) {
+export function saveCourse(via: Via, userId: string, courseId: string, change: Partial<Pick<Course, "title" | "lecture" | "concepts" | "tryable">>) {
   return step(via, "save_course", { input: { courseId } }, () => {
     const r = ownCourse(userId, courseId);
     const next = { ...(JSON.parse(r.data) as Course), ...change };
@@ -254,13 +254,15 @@ export const enrolledCourseIds = (learnerCode: string) =>
   (db().prepare("SELECT course_id FROM enrollments WHERE learner = ? ORDER BY joined_at").all(learnerCode) as { course_id: string }[]).map((r) => r.course_id);
 
 /**
- * Whether this learner may practice the course. The demo course has no owner and is open to everyone;
- * any other course needs its join code first. Its lecturer may always try it.
+ * Whether this learner may practice the course. The demo course has no owner and is open to everyone,
+ * and so is a published course its lecturer marked as one anyone may try. Any other course needs its
+ * join code first. Its lecturer may always try it.
  */
 export function allowed(learnerCode: string, courseId: string): boolean {
   const r = courseRow(courseId);
   if (!r) return false;
   if (!r.owner) return true;
   if (userByLearner(learnerCode)?.id === r.owner) return true;
+  if (r.status === "published" && (JSON.parse(r.data) as Course).tryable) return true;
   return r.status === "published" && enrolledCourseIds(learnerCode).includes(courseId);
 }

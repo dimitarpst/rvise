@@ -56,6 +56,27 @@ async function UpNext({ learner, name }: { learner: string; name: string }) {
   const { solved, firstTry, fixedButCouldNotSayWhy, open } = view.totals;
   const current = view.courses.find((c) => c.courseId === view.current) ?? view.courses[0];
   const started = solved + open > 0;
+  // Nothing joined and nothing tried yet: say so, and offer the two ways in.
+  if (!current) {
+    return (
+      <Reveal>
+        <section className="grid gap-4 rounded-3xl bg-primary p-6 text-primary-foreground sm:p-8">
+          <div>
+            <p className="text-sm font-medium opacity-70">Welcome, {name}</p>
+            <Title text="No course yet" className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl" />
+            <p className="mt-2 opacity-80">Join your lecturer&rsquo;s course with its code, or pick a topic and try a short lesson first.</p>
+          </div>
+          <div>
+            <Button asChild size="lg" variant="secondary" className="rounded-full px-6">
+              <Link href="/practice">
+                Pick a topic <ArrowRight />
+              </Link>
+            </Button>
+          </div>
+        </section>
+      </Reveal>
+    );
+  }
   return (
     <Reveal className="grid gap-5">
       <section className="grid gap-4 rounded-3xl bg-primary p-6 text-primary-foreground sm:p-8">
@@ -91,6 +112,9 @@ async function UpNext({ learner, name }: { learner: string; name: string }) {
 
 async function Courses({ learner }: { learner: string }) {
   const view = await overview(learner);
+  if (!view.courses.length) {
+    return <p className="rounded-3xl border border-dashed p-5 text-sm text-muted-foreground">Nothing here yet. Join with the code your lecturer showed and the course appears here.</p>;
+  }
   return (
     <>
       <Reveal role="list" stagger={0.07} className="grid gap-2">

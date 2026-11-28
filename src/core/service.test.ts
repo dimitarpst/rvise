@@ -3,7 +3,9 @@ import { garbled, leaks, readVerdict, saysDontKnow, tooVague } from "./coach";
 import { resetDb, db } from "./db";
 import { solution, type ExerciseSpec } from "./exercise";
 import { degree, loopsAt, withValue } from "./graph";
-import { classOverview, getProgress, loadExercise, nextExercise, recentSteps, startPractice, submitFix, submitReflection } from "./service";
+import { createCourse, guest, publishCourse, saveCourse } from "./accounts";
+import { demoCourse } from "./course";
+import { classOverview, getProgress, listCourses, loadExercise, nextExercise, recentSteps, startPractice, studentOverview, submitFix, submitReflection, topics } from "./service";
 
 process.env.DATABASE_FILE = ":memory:";
 process.env.COACH = "off";
@@ -213,5 +215,47 @@ describe("the hint filter", () => {
     expect(leaks("A loop has 2 ends, so count it twice.", ["2"])).toBe(false);
     expect(leaks("With 4 players there are 6 games.", ["4"])).toBe(false);
     expect(leaks("Count the positions where the strings differ.", ["010"])).toBe(false);
+  });
+});
+
+describe("topics anyone may try", () => {
+  /** A lecturer's published course with two concepts, the first of which opens on a named exercise. */
+  async function topic(tryable: boolean) {
+    const lecturer = await guest("web", "lecturer");
+    const made = await createCourse("web", lecturer.id, "Everyday Maths");
+    const concepts = [{ ...demoCourse.concepts[0], firstSeed: 7 }, demoCourse.concepts[1]];
+    await saveCourse("web", lecturer.id, made.courseId, { lecture: "Week 1", concepts, tryable });
+    await publishCourse("web", lecturer.id, made.courseId);
+    return made.courseId;
+  }
+
+  it("lets a learner without the code practice a tryable course, and no other", async () => {
+    const open = await topic(true);
+    const closed = await topic(false);
+    const { learnerCode } = await startPractice("web", demoCourse.id);
+    expect((await nextExercise("web", learnerCode, open)).courseId).toBe(open);
+    await expect(nextExercise("web", learnerCode, closed)).rejects.toThrow(/haven't joined/);
+    expect((await topics("web")).map((t) => t.courseId).sort()).toEqual([demoCourse.id, open].sort());
+  });
+
+  it("opens a concept on the exercise it names, the same for everyone", async () => {
+    const id = await topic(true);
+    const specs = [];
+    for (let i = 0; i < 2; i++) {
+      const { learnerCode } = await startPractice("web", demoCourse.id);
+      const made = await nextExercise("web", learnerCode, id);
+      specs.push((db().prepare("SELECT spec FROM exercises WHERE id = ?").get(made.exerciseId) as { spec: string }).spec);
+    }
+    expect(JSON.parse(specs[0]).seed).toBe(7);
+    expect(specs[1]).toBe(specs[0]);
+  });
+
+  it("lists a course as the student's own only once they joined or practiced it", async () => {
+    const id = await topic(true);
+    const student = await guest("web", "student");
+    expect((await studentOverview("web", student.learner)).courses).toEqual([]);
+    expect((await listCourses("web", student.learner)).find((c) => c.courseId === id)).toMatchObject({ joined: false });
+    await nextExercise("web", student.learner, id);
+    expect((await studentOverview("web", student.learner)).courses.map((c) => c.courseId)).toEqual([id]);
   });
 });

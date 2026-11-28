@@ -3,12 +3,13 @@
 // and plays; only how they went is written in by hand. No model is called.
 //
 //   DEMO_PASSWORD=… npx tsx scripts/seed-demo.mts [--wipe] [--students=130] [--visitors=25]
+//   npx tsx scripts/seed-demo.mts --courses-only
 //
 // --wipe first removes every account, learner, exercise, attempt, enrolment, log line and course.
 // The graph theory course is part of the code and comes back by itself, empty.
 import { randomUUID } from "node:crypto";
 import { createCourse, emailSignIn, joinCourse, newLearnerCode, publishCourse, saveCourse } from "@/core/accounts";
-import { demoCourse, type Concept, type Statement } from "@/core/course";
+import { demoCourse, type Concept, type Course, type Statement } from "@/core/course";
 import { db } from "@/core/db";
 import { storeSlides } from "@/core/lecture";
 import { nextExercise } from "@/core/service";
@@ -21,6 +22,21 @@ const WIPE = args.includes("--wipe");
 const STUDENTS = flag("students", 130);
 const VISITORS = flag("visitors", 25);
 const PASSWORD = process.env.DEMO_PASSWORD ?? "";
+// Brings the demo courses already there up to date (their concepts, their opening lessons, and that anyone
+// may try them) and touches nothing else: no account, no practice.
+if (args.includes("--courses-only")) {
+  for (const source of demoCourses) {
+    const row = db().prepare("SELECT c.id, c.data FROM courses c JOIN users u ON u.id = c.owner WHERE u.email = 'lecturer@govrse.app' AND c.title = ?").get(source.title) as
+      { id: string; data: string } | undefined;
+    if (!row) {
+      console.log(`No course "${source.title}" to update.`);
+      continue;
+    }
+    db().prepare("UPDATE courses SET data = ? WHERE id = ?").run(JSON.stringify({ ...(JSON.parse(row.data) as Course), concepts: source.concepts, tryable: true }), row.id);
+    console.log(`Updated ${source.title}.`);
+  }
+  process.exit(0);
+}
 if (PASSWORD.length < 8) {
   console.error("Set DEMO_PASSWORD (at least 8 characters): the demo accounts sign in with it.");
   process.exit(1);
@@ -64,7 +80,8 @@ const SHARES = [0.3, 0.45, 0.2, 0.62];
 const classes: Class[] = [];
 for (const [n, source] of demoCourses.entries()) {
   const made = await createCourse("web", lecturer.id, source.title);
-  await saveCourse("web", lecturer.id, made.courseId, { lecture: source.file, concepts: source.concepts });
+  // Anyone may try these without the join code: they are the topics on the try-it page.
+  await saveCourse("web", lecturer.id, made.courseId, { lecture: source.file, concepts: source.concepts, tryable: true });
   storeSlides(made.courseId, source.file, source.pages);
   const published = await publishCourse("web", lecturer.id, made.courseId);
   // One concept per course is clearly the hard one, one is middling: a class view needs a weakest.

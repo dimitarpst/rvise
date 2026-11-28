@@ -129,16 +129,45 @@ function courseFor(learnerCode: string, courseId: string): Course {
   return c;
 }
 
-/** The courses a learner can practice: the open demo course, the ones they joined, and (for a lecturer) their own. */
+/**
+ * The courses a learner can practice: the open demo course, the topics anyone may try, the ones they joined,
+ * and (for a lecturer) their own. `joined` tells the ones that are theirs from the ones that are merely on offer.
+ */
 export function listCourses(via: Via, learnerCode?: string) {
   return step(via, "list_courses", { learner: learnerCode }, () => {
     const mine = learnerCode ? enrolledCourseIds(learnerCode) : [];
     const owner = learnerCode ? userByLearner(learnerCode)?.id : undefined;
+    const practiced = new Set(learnerCode ? (db().prepare("SELECT DISTINCT course_id FROM exercises WHERE learner = ?").all(learnerCode) as { course_id: string }[]).map((r) => r.course_id) : []);
     const rows = db().prepare("SELECT id, data, owner, status FROM courses ORDER BY owner IS NOT NULL, rowid DESC").all() as { id: string; data: string; owner: string | null; status: string }[];
-    return rows.filter((r) => !r.owner || (owner && r.owner === owner) || (r.status === "published" && mine.includes(r.id)))
-      .map((r) => ({ c: JSON.parse(r.data) as Course, open: !r.owner })).map(({ c, open }) => ({
-        courseId: c.id, title: c.title, lecture: c.lecture, openToEveryone: open,
+    return rows.map((r) => ({ r, c: JSON.parse(r.data) as Course }))
+      .filter(({ r, c }) => !r.owner || (owner && r.owner === owner) || (r.status === "published" && (mine.includes(r.id) || c.tryable)))
+      .map(({ r, c }) => ({
+        courseId: c.id, title: c.title, lecture: c.lecture, openToEveryone: !r.owner,
+        /** True for a course the learner joined, owns or has practiced; false for one that is only on offer. */
+        joined: mine.includes(r.id) || (!!owner && r.owner === owner) || practiced.has(r.id),
         concepts: c.concepts.map((x) => ({ conceptId: x.id, title: x.title, source: x.source })),
+      }));
+  });
+}
+
+const KIND_OF = (template: Concept["template"]) =>
+  template === "statement" ? "Sentences" : template === "chart" ? "Bar chart" : template === "groups" ? "Groups" : template === "code" ? "Code" : "Diagram";
+
+/**
+ * The topics on the try-it page: every published course anyone may practice without a code. For each, the
+ * kinds of exercise it has, in the order its opening lesson shows them, and how many learners have tried it.
+ */
+export function topics(via: Via) {
+  return step(via, "topics", {}, () => {
+    const rows = db().prepare("SELECT id, data, owner FROM courses WHERE status = 'published' ORDER BY owner IS NULL, rowid").all() as { id: string; data: string; owner: string | null }[];
+    const learners = db().prepare("SELECT COUNT(DISTINCT learner) AS n FROM exercises WHERE course_id = ? AND attempts > 0");
+    return rows.map((r) => ({ r, c: JSON.parse(r.data) as Course }))
+      .filter(({ r, c }) => c.concepts.length > 0 && (!r.owner || c.tryable))
+      .map(({ r, c }) => ({
+        courseId: c.id, title: c.title, concepts: c.concepts.length,
+        kinds: [...new Set(c.concepts.map((k) => KIND_OF(k.template)))],
+        first: c.concepts[0].title,
+        learners: (learners.get(r.id) as { n: number }).n,
       }));
   });
 }
@@ -303,10 +332,11 @@ export function nextExercise(via: Via, learnerCode: string, courseId: string, co
     }
     const pick = choose(learnerCode, c, conceptId);
     const k = concept(c, pick.conceptId);
-    const seed = randomBytes(4).readUInt32BE(0);
     let spec: AnySpec;
     let planted: Finding | Statement | FlowPlant | SpotPlant;
     const before = exercisesOf(learnerCode, c.id).filter((r) => r.concept_id === k.id).at(-1);
+    // A concept can name the exercise everyone meets first; after that they are drawn.
+    const seed = !before && k.firstSeed !== undefined && !conceptId ? k.firstSeed : randomBytes(4).readUInt32BE(0);
     if (k.template === "statement") {
       ({ spec, planted } = buildStatements(k, pick.level, seed, before ? (JSON.parse(before.planted) as Statement).id : undefined));
     } else if (k.template === "flow") {
@@ -712,7 +742,8 @@ const DAY = 86_400_000;
 export function studentOverview(via: Via, learnerCode: string) {
   return step(via, "student_overview", { learner: learnerCode }, async () => {
     learner(learnerCode);
-    const courses = (await listCourses(via, learnerCode)).map((c) => {
+    // A student's own courses: what they joined or practiced, not everything that happens to be on offer.
+    const courses = (await listCourses(via, learnerCode)).filter((c) => c.joined).map((c) => {
       const progress = progressOf(learnerCode, course(c.courseId));
       const upcoming = progress.concepts.length ? choose(learnerCode, course(c.courseId)) : null;
       return {

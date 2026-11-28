@@ -15,7 +15,7 @@ const GEO = "World Geography";
 const FOOD = "Healthy Eating";
 const MATHS = "Everyday Maths";
 
-export const demoCourses: DemoCourse[] = [
+const COURSES: DemoCourse[] = [
   {
     title: SOLAR,
     file: SOLAR,
@@ -43,7 +43,7 @@ export const demoCourses: DemoCourse[] = [
       {
         id: "size-of-the-rocky-planets", title: "Size of the rocky planets", summary: "Earth is the widest rocky planet, Venus is nearly the same, Mars is about half as wide, and Mercury is the smallest.",
         source: "slide 4", file: SOLAR, from: 4, to: 4, template: "chart",
-        chart: { slide: 4, title: "Diameter of the rocky planets", unit: " thousand km", bars: [{ label: "Mercury", value: 4.9 }, { label: "Venus", value: 12.1 }, { label: "Earth", value: 12.8 }, { label: "Mars", value: 6.8 }] },
+        chart: { slide: 4, title: "Diameter of the rocky planets, in thousand km", unit: "", bars: [{ label: "Mercury", value: 4.9 }, { label: "Venus", value: 12.1 }, { label: "Earth", value: 12.8 }, { label: "Mars", value: 6.8 }] },
       },
       {
         id: "length-of-a-year", title: "How long a year is", summary: "A year is one trip around the Sun, and it gets longer the farther out a planet is: 88 days on Mercury, 687 on Mars.",
@@ -81,7 +81,7 @@ export const demoCourses: DemoCourse[] = [
       {
         id: "continents-by-size", title: "The continents by size", summary: "Asia is by far the largest continent, Africa is second, and Europe is smaller than Antarctica.",
         source: "slide 2", file: GEO, from: 2, to: 2, template: "chart",
-        chart: { slide: 2, title: "Area of the continents", unit: " million km²", bars: [{ label: "Asia", value: 44.6 }, { label: "Africa", value: 30.4 }, { label: "North America", value: 24.7 }, { label: "South America", value: 17.8 }, { label: "Antarctica", value: 14.2 }, { label: "Europe", value: 10.2 }] },
+        chart: { slide: 2, title: "Area of the continents, in million km²", unit: "", bars: [{ label: "Asia", value: 44.6 }, { label: "Africa", value: 30.4 }, { label: "North America", value: 24.7 }, { label: "South America", value: 17.8 }, { label: "Antarctica", value: 14.2 }, { label: "Europe", value: 10.2 }] },
       },
       says(GEO, "capitals", "Capitals that are not the biggest city", 3, "Several well-known countries have a capital that is not their largest city: Canberra, Ottawa, Brasília, Ankara, Bern.", [
         ["The capital of Australia is Canberra.", "The capital of Australia is Sydney.", "Slide 3 gives Canberra. Sydney is the largest city, not the capital."],
@@ -219,3 +219,45 @@ export const demoCourses: DemoCourse[] = [
     },
   },
 ];
+
+/**
+ * The opening lesson of each course: its concepts in the order a newcomer meets them, so the first five
+ * exercises go through every kind the course has (a chart first, then groups, then sentences), and for
+ * each the seed of the exercise it opens on. The seeds were picked by trying them until the planted
+ * mistake was one anyone can spot; the third entry says what that mistake is.
+ */
+const OPENING: Record<string, [concept: string, seed: number, mistake: string][]> = {
+  [SOLAR]: [
+    ["size-of-the-rocky-planets", 30, "Mars drawn at 13.6, wider than Earth"],
+    ["rocky-and-giant-planets", 6, "Jupiter under the rocky planets"],
+    ["order-of-the-planets", 16, "Earth is the fourth planet from the Sun"],
+    ["length-of-a-year", 2, "Earth's year drawn at 183 days"],
+    ["earth-moon-and-light", 1, "The Moon makes its own light"],
+  ],
+  [GEO]: [
+    ["continents-by-size", 23, "Asia drawn at 22.3, smaller than Africa"],
+    ["which-continent", 12, "Egypt under South America"],
+    ["capitals", 10, "The capital of Australia is Sydney"],
+    ["longest-rivers", 8, "The Nile drawn at 3325 km, half the others"],
+    ["the-oceans", 10, "The Atlantic is the largest ocean"],
+  ],
+  [FOOD]: [
+    ["energy-per-gram", 6, "Protein drawn at 8 kcal, twice carbohydrate"],
+    ["food-groups", 1, "Bread under the protein foods"],
+    ["daily-advice", 16, "Less than 50 g of salt a day"],
+    ["sugar-in-drinks", 4, "Water drawn with 5.3 g of sugar"],
+    ["reading-a-label", 10, "Ingredients are listed in alphabetical order"],
+  ],
+  [MATHS]: [
+    ["fractions-as-percentages", 6, "1/5 drawn at 40%"],
+    ["prime-numbers", 4, "9 under the primes"],
+    ["percentage-of-a-number", 16, "50% of 80 is 160"],
+    ["order-of-operations", 10, "2 + 3 × 4 = 20"],
+    ["mean-median-mode", 10, "The mean of 2, 3, 3, 4, 18 is 3"],
+  ],
+};
+
+export const demoCourses: DemoCourse[] = COURSES.map((c) => ({
+  ...c,
+  concepts: OPENING[c.title].map(([id, seed]) => ({ ...c.concepts.find((k) => k.id === id)!, firstSeed: seed })),
+}));

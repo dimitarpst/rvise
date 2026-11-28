@@ -39,6 +39,11 @@ export type Concept = {
    * taps the changed part: a bar "chart", two "groups", a piece of "code".
    */
   template: TemplateId | "statement" | "flow" | "chart" | "groups" | "code";
+  /**
+   * The exercise everyone meets first for this concept: the seed it is built from. Without it the first one
+   * is drawn like any other. Set for a course that is shown to people, so its opening lesson is a known one.
+   */
+  firstSeed?: number;
   /** For a concept read from an uploaded lecture: the file and the slides it is on. */
   file?: string;
   from?: number;
@@ -57,6 +62,8 @@ export type Course = {
   id: string; title: string; lecture: string; concepts: Concept[];
   /** Made by a student from their own material. No lecturer has reviewed what was read from it. */
   personal?: boolean;
+  /** A lecturer's course that anyone may try without its join code: it is offered as a topic on the try-it page. */
+  tryable?: boolean;
 };
 
 /** The preloaded demo course: the opening lecture of a discrete maths unit on graph theory. */
