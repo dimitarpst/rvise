@@ -57,14 +57,17 @@ CREATE TABLE IF NOT EXISTS steps (
 `;
 
 // One connection per process. Kept on globalThis so a dev-server reload doesn't open a second one.
-const holder = globalThis as { __db?: DatabaseSync };
+const holder = globalThis as { __db?: DatabaseSync; __schema?: number };
+
+// Raise this whenever the schema below changes, so a connection kept across a reload is brought up to date.
+const SCHEMA_VERSION = 2;
 
 export function db(): DatabaseSync {
-  if (holder.__db) return holder.__db;
+  if (holder.__db && holder.__schema === SCHEMA_VERSION) return holder.__db;
   const dir = process.env.DATA_DIR ?? join(process.cwd(), "data");
   const file = process.env.DATABASE_FILE ?? join(dir, `${app.name}.db`);
   if (file !== ":memory:") mkdirSync(dir, { recursive: true });
-  const d = new DatabaseSync(file);
+  const d = holder.__db ?? new DatabaseSync(file);
   d.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 4000;");
   d.exec(SCHEMA);
   // Columns added after the first release. SQLite has no "add column if not exists".
@@ -78,6 +81,7 @@ export function db(): DatabaseSync {
   d.prepare("INSERT INTO courses (id, title, data) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, data = excluded.data")
     .run(demoCourse.id, demoCourse.title, JSON.stringify(demoCourse));
   holder.__db = d;
+  holder.__schema = SCHEMA_VERSION;
   return d;
 }
 

@@ -17,8 +17,8 @@ async function guard<T>(run: () => Promise<T> | T): Promise<Result<T>> {
   }
 }
 
-/** Opens the learner's next exercise, making a new anonymous learner when there is no code yet. */
-export async function openExercise(learnerCode: string | null, courseId?: string) {
+/** Opens the learner's next exercise, making a new anonymous learner when there is no code yet. A concept can be asked for by id. */
+export async function openExercise(learnerCode: string | null, conceptId?: string, courseId?: string) {
   return guard(async () => {
     const course = courseId ?? (await listCourses("web"))[0].courseId;
     let code = learnerCode;
@@ -32,7 +32,7 @@ export async function openExercise(learnerCode: string | null, courseId?: string
       }
     }
     code ??= (await startPractice("web", course)).learnerCode;
-    return nextExercise("web", code, course);
+    return nextExercise("web", code, course, conceptId);
   });
 }
 

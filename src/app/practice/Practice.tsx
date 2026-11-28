@@ -20,13 +20,13 @@ const api: PlayerApi = {
   explain: (id, code, question) => unwrap(explainAction(id, code, question)),
 };
 
-export function Practice({ storageKey }: { storageKey: string }) {
+export function Practice({ storageKey, concept }: { storageKey: string; concept?: string }) {
   const [exerciseId, setExerciseId] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const open = (learnerCode: string | null) =>
-    unwrap(openExercise(learnerCode)).then(
+    unwrap(openExercise(learnerCode, concept)).then(
       (opened) => {
         localStorage.setItem(storageKey, opened.learnerCode);
         setCode(opened.learnerCode);
