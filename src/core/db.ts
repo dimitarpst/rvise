@@ -1,0 +1,80 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { app } from "@/config/app";
+import { demoCourse } from "./course";
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS courses (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS learners (
+  code TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS exercises (
+  id TEXT PRIMARY KEY,
+  learner TEXT NOT NULL,
+  course_id TEXT NOT NULL,
+  concept_id TEXT NOT NULL,
+  spec TEXT NOT NULL,
+  planted TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  misconception TEXT,
+  reflection TEXT,
+  reflection_feedback TEXT,
+  created_at INTEGER NOT NULL,
+  solved_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS exercises_learner ON exercises (learner, created_at);
+CREATE TABLE IF NOT EXISTS attempts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  exercise_id TEXT NOT NULL,
+  learner TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  graph TEXT NOT NULL,
+  correct INTEGER NOT NULL,
+  step INTEGER,
+  misconception TEXT,
+  planted_fixed INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS attempts_exercise ON attempts (exercise_id);
+CREATE TABLE IF NOT EXISTS steps (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at INTEGER NOT NULL,
+  via TEXT NOT NULL,
+  action TEXT NOT NULL,
+  learner TEXT,
+  exercise_id TEXT,
+  input TEXT,
+  output TEXT,
+  ok INTEGER NOT NULL,
+  ms INTEGER NOT NULL
+);
+`;
+
+// One connection per process. Kept on globalThis so a dev-server reload doesn't open a second one.
+const holder = globalThis as { __db?: DatabaseSync };
+
+export function db(): DatabaseSync {
+  if (holder.__db) return holder.__db;
+  const dir = process.env.DATA_DIR ?? join(process.cwd(), "data");
+  const file = process.env.DATABASE_FILE ?? join(dir, `${app.name}.db`);
+  if (file !== ":memory:") mkdirSync(dir, { recursive: true });
+  const d = new DatabaseSync(file);
+  d.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 4000;");
+  d.exec(SCHEMA);
+  d.prepare("INSERT INTO courses (id, title, data) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, data = excluded.data")
+    .run(demoCourse.id, demoCourse.title, JSON.stringify(demoCourse));
+  holder.__db = d;
+  return d;
+}
+
+/** Closes the connection so the next call opens a fresh one. For tests. */
+export function resetDb() {
+  holder.__db?.close();
+  holder.__db = undefined;
+}
