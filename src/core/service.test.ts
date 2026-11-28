@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { garbled, leaks, pointsAtGap, readVerdict, saysDontKnow, tooVague } from "./coach";
+import { garbled, leaks, pointsAtGap, withoutGapTalk, readVerdict, saysDontKnow, tooVague } from "./coach";
 import { resetDb, db } from "./db";
 import { solution, type ExerciseSpec } from "./exercise";
 import { degree, loopsAt, withValue } from "./graph";
@@ -288,4 +288,11 @@ describe("an answer that says what was kept from it", () => {
 it("catches an answer that speaks of the text it has", () => {
   expect(pointsAtGap("The lecture text I have doesn't name Venus anywhere, so I can't tell you.")).toBe(true);
   expect(pointsAtGap("Pluto isn't mentioned on slide 2.")).toBe(false);
+});
+
+it("takes only the sentence about the gap out of an answer and keeps what the slide says", () => {
+  const answer = "The lecture text I have doesn't say anything about the Moon, so I can't help with that one without giving the exercise away. What I can say is that slide 2 lists the order from the Sun as Mercury, Venus, Earth, Mars.";
+  expect(withoutGapTalk(answer)).toBe("Slide 2 lists the order from the Sun as Mercury, Venus, Earth, Mars.");
+  expect(withoutGapTalk("The Mercury entry is hidden from me.")).toBe("");
+  expect(withoutGapTalk('On slide 2 it says "Eight planets orbit it".')).toBe('On slide 2 it says "Eight planets orbit it".');
 });

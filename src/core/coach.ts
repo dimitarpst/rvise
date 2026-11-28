@@ -164,6 +164,13 @@ const GAP = /\b(hidden|left[- ]out|missing|removed|redacted|kept from|withheld|n
  * as stating it would: with `about` (what the left-out passage is about) only a sentence that also names
  * one of those counts; without, any such admission does.
  */
+/** The answer with every sentence that speaks of what was kept from it taken out. Empty if nothing else was said. */
+export function withoutGapTalk(text: string): string {
+  const kept = text.split(/(?<=[.!?])\s+/).filter((sentence) => !GAP.test(sentence.toLowerCase()));
+  // What followed a dropped sentence often leans on it ("What I can say is that…"): let it stand on its own.
+  return kept.join(" ").replace(/^what i can (?:say|tell you|point you to) is(?: that)?\s+(\p{L})/iu, (_, first: string) => first.toUpperCase()).trim();
+}
+
 export function pointsAtGap(text: string, about?: readonly string[]): boolean {
   const named = about?.map((k) => k.trim().toLowerCase()).filter(Boolean);
   return text.split(/(?<=[.!?])\s+/).some((sentence) => {
@@ -282,12 +289,11 @@ Then, on the next line, ONE short sentence of plain text, at most 20 words. Afte
       ].filter(Boolean).join("\n"),
       2500,
     );
-    const clean = text && text.replace(/[ \t]+/g, " ").trim();
-    // Saying what was kept from it names the changed part as surely as stating it would.
-    if (clean && x.leftOut && pointsAtGap(clean)) {
-      console.warn("coach text rejected:", clean.slice(0, 300));
-      return fallback;
-    }
-    return usable(clean ?? null, 560, x.secret) ? clean! : fallback;
+    const whole = text && text.replace(/[ \t]+/g, " ").trim();
+    // Saying what was kept from it names the changed part as surely as stating it would. Such a sentence
+    // is taken out; the rest of the answer, what the slide does say, stands.
+    const clean = whole && x.leftOut ? withoutGapTalk(whole) : whole;
+    if (whole && clean !== whole) console.warn("coach sentence dropped from:", whole.slice(0, 300));
+    return usable(clean || null, 560, x.secret) ? clean! : fallback;
   },
 };
