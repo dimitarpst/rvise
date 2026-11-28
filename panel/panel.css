@@ -1,0 +1,11 @@
+/* Only what the panel needs around the shared exercise screen. */
+html, body { margin: 0; padding: 0; background: transparent; }
+#root { padding: 2px; min-height: 160px; }
+.sx-card { max-width: 620px; }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) .sx {
+    --sx-bg: #2f2f2f; --sx-card: #3a3a3a; --sx-pill: #373737; --sx-line: #4a4a4a; --sx-ink: #fefdfd; --sx-on-ink: #282828;
+    --sx-muted: #a39e9e; --sx-accent: #ff8a70; --sx-accent-soft: #ff8a7026; --sx-ok: #6fcf9f; --sx-ok-soft: #6fcf9f24;
+    --sx-side-x: #3c4660; --sx-side-y: #5a4a34;
+  }
+}
