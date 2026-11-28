@@ -41,7 +41,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             {user?.role === "lecturer" ? (
               <Link href="/teach" className={link}>Courses</Link>
             ) : user ? (
-              <Link href="/dashboard" className={link}>Home</Link>
+              <Link href="/" className={link}>Home</Link>
             ) : (
               <Link href="/practice" className={link}>Try it</Link>
             )}
