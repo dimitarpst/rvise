@@ -54,14 +54,15 @@ const FILLER = new Set(
 
 /** True for a reflection that only says something was wrong, with no reason in it. */
 export function tooVague(text: string): boolean {
-  const words = text.toLowerCase().replace(/[^a-z0-9'\s-]/g, " ").split(/\s+/).filter(Boolean);
-  return words.filter((w) => !FILLER.has(w)).length < 3;
+  return wordsOf(text).filter((w) => !FILLER.has(w)).length < 3;
 }
+
+/** The words of a reflection, in any script: a reason written in Russian or Greek has words too. */
+const wordsOf = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}'\s-]/gu, " ").split(/\s+/).filter(Boolean);
 
 /** True for a reflection with nothing but filler in it: "it was wrong", "the number is off". */
 export function onlyFiller(text: string): boolean {
-  const words = text.toLowerCase().replace(/[^a-z0-9'\s-]/g, " ").split(/\s+/).filter(Boolean);
-  return words.every((w) => FILLER.has(w));
+  return wordsOf(text).every((w) => FILLER.has(w));
 }
 
 /** How a student's reason was judged. "idk" is an honest "I don't know": accepted, and recorded as that. */
