@@ -172,7 +172,6 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
       {solved && !reflected && (
         <form className="sx-note sx-note-right" onSubmit={saveReflection}>
           <b>Fixed{attempts > 1 ? ` on attempt ${attempts}` : " on the first try"}.</b>
-          {right && <p>{right.whatWasWrong}</p>}
           <label htmlFor={`r-${ex.exerciseId}`}>In one sentence: why was the diagram wrong?</label>
           <textarea id={`r-${ex.exerciseId}`} rows={2} maxLength={600} value={reflection} onChange={(e) => setReflection(e.target.value)} placeholder="It was wrong because…" />
           {sentBack && <p className="sx-back" role="status">{sentBack}</p>}
@@ -187,6 +186,7 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
           <b>Done.</b>
           <p className="sx-quote">{done ? reflection.trim() : ex.reflection}</p>
           <p>{done ? done.feedback : ex.reflectionFeedback}</p>
+          {right && <p className="sx-muted">{right.whatWasWrong}</p>}
           {done && (
             <ul className="sx-progress">
               {done.progress.concepts.map((c) => (

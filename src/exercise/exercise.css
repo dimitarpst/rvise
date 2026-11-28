@@ -47,7 +47,7 @@
 .sx-muted { color: var(--sx-muted); font-size: 13px; }
 
 .sx-stage { margin-top: 14px; display: grid; gap: 12px; }
-.sx-stage-two { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
+.sx-stage-two { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; }
 @media (max-width: 460px) { .sx-stage-two { grid-template-columns: 1fr; } .sx-reference { max-width: 200px; } }
 .sx figure { margin: 0; }
 .sx figcaption { font-size: 12px; font-weight: 600; color: var(--sx-muted); margin: 0 0 4px 4px; }
@@ -69,8 +69,9 @@
 .sx-value rect { fill: var(--sx-ink); }
 .sx-value text { fill: var(--sx-on-ink); font-size: 13px; font-variant-numeric: tabular-nums; }
 .sx-value.sx-on rect { fill: var(--sx-accent); }
-.sx-canvas-small .sx-edge { stroke-width: 3.2; }
-.sx-canvas-small .sx-vertex text { font-size: 20px; }
+.sx-canvas-small .sx-edge { stroke-width: 3; }
+.sx-canvas-small .sx-vertex circle { r: 22px; stroke-width: 3; }
+.sx-canvas-small .sx-vertex text { font-size: 22px; }
 
 .sx-tools { min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 4px 0; font-size: 14px; }
 .sx-stepper { display: inline-flex; align-items: center; gap: 2px; background: var(--sx-pill); border: 1px solid var(--sx-line); border-radius: 999px; padding: 3px; }
