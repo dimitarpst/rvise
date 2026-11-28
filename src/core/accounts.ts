@@ -152,6 +152,28 @@ export function newCodeForCourse(via: Via, userId: string, courseId: string) {
   });
 }
 
+/** Permanently removes a course along with its slides, enrollments, and exercises. Only the owner can. */
+export function deleteCourse(via: Via, userId: string, courseId: string) {
+  return step(via, "delete_course", { input: { courseId } }, () => {
+    const r = ownCourse(userId, courseId);
+    const d = db();
+    d.exec("BEGIN");
+    try {
+      d.prepare("DELETE FROM attempts WHERE exercise_id IN (SELECT id FROM exercises WHERE course_id = ?)").run(courseId);
+      d.prepare("DELETE FROM exercises WHERE course_id = ?").run(courseId);
+      d.prepare("DELETE FROM enrollments WHERE course_id = ?").run(courseId);
+      d.prepare("DELETE FROM slides WHERE course_id = ?").run(courseId);
+      d.prepare("DELETE FROM slides_search WHERE course_id = ?").run(courseId);
+      d.prepare("DELETE FROM courses WHERE id = ?").run(courseId);
+      d.exec("COMMIT");
+    } catch (e) {
+      d.exec("ROLLBACK");
+      throw e;
+    }
+    return { courseId: r.id, title: r.title };
+  });
+}
+
 // ───────────────────────── joining ─────────────────────────
 
 /** A student joins a course with the code the lecturer showed. */

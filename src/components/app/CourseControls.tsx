@@ -4,10 +4,11 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { toast } from "sonner";
 import { newCodeAction, publishAction } from "@/app/account-actions";
+import { DeleteCourse } from "@/components/app/DeleteCourse";
 import { Button } from "@/components/ui/button";
 
-/** Publish or unpublish a course, and swap its join code. */
-export function CourseControls({ courseId, published, ready }: { courseId: string; published: boolean; ready: boolean }) {
+/** Publish, unpublish, or delete a course, and swap its join code. */
+export function CourseControls({ courseId, title, published, ready, students }: { courseId: string; title: string; published: boolean; ready: boolean; students: number }) {
   const [busy, start] = useTransition();
   const router = useRouter();
   const run = (work: () => Promise<{ ok: true } | { ok: false; error: string }>, done: string) =>
@@ -32,6 +33,7 @@ export function CourseControls({ courseId, published, ready }: { courseId: strin
           Publish
         </Button>
       )}
+      <DeleteCourse courseId={courseId} title={title} published={published} students={students} redirectTo="/teach" />
     </div>
   );
 }

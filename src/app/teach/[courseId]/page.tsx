@@ -69,7 +69,7 @@ async function Heading({ userId, learner, courseId }: Who) {
           <Badge variant={published ? "default" : "secondary"}>{published ? "Open to students" : "Draft"}</Badge>
         </h1>
       </div>
-      <CourseControls courseId={courseId} published={published} ready={concepts.length > 0} />
+      <CourseControls courseId={courseId} title={c.title} published={published} ready={concepts.length > 0} students={c.students} />
     </div>
   );
 }

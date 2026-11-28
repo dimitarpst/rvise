@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { currentUser } from "@/auth";
+import { DeleteCourse } from "@/components/app/DeleteCourse";
 import { NewCourse } from "@/components/app/NewCourse";
 import { CardsSkeleton } from "@/components/app/skeletons";
 import { Badge } from "@/components/ui/badge";
@@ -51,16 +52,25 @@ async function CourseCards({ userId }: { userId: string }) {
   return (
     <section className="grid gap-3 md:grid-cols-2">
       {courses.map((c) => (
-        <Link key={c.courseId} href={`/teach/${c.courseId}`} className="rounded-3xl border bg-card p-5 transition-colors hover:border-foreground">
+        <div key={c.courseId} className="relative rounded-3xl border bg-card p-5 transition-colors hover:border-foreground">
           <div className="flex items-start justify-between gap-3">
-            <h2 className="text-lg font-semibold">{c.title}</h2>
+            <h2 className="text-lg font-semibold">
+              <Link href={`/teach/${c.courseId}`} className="after:absolute after:inset-0">
+                {c.title}
+              </Link>
+            </h2>
             <Badge variant={c.status === "published" ? "default" : "secondary"}>{c.status === "published" ? "Open to students" : "Draft"}</Badge>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
             {c.concepts} {c.concepts === 1 ? "concept" : "concepts"} · {c.students} {c.students === 1 ? "student" : "students"}
           </p>
-          <p className="mt-3 font-mono text-2xl font-bold tracking-[0.2em]">{c.joinCode}</p>
-        </Link>
+          <div className="mt-3 flex items-end justify-between gap-3">
+            <p className="font-mono text-2xl font-bold tracking-[0.2em]">{c.joinCode}</p>
+            <div className="relative z-10">
+              <DeleteCourse courseId={c.courseId} title={c.title} published={c.status === "published"} students={c.students} compact />
+            </div>
+          </div>
+        </div>
       ))}
     </section>
   );

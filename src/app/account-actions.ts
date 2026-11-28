@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { currentUser, signIn, signOut } from "@/auth";
-import { createCourse, joinCourse, newCodeForCourse, publishCourse, setRole, type Role } from "@/core/accounts";
+import { createCourse, deleteCourse, joinCourse, newCodeForCourse, publishCourse, setRole, type Role } from "@/core/accounts";
 import { Refused } from "@/core/base";
 import { proposeConcepts, removeConcept, removeLecture, removeStatement } from "@/core/lecture";
 import type { Result } from "./actions";
@@ -71,6 +71,15 @@ export async function newCodeAction(courseId: string) {
     const c = await newCodeForCourse("web", (await me()).id, courseId);
     revalidatePath(`/teach/${courseId}`);
     return c.joinCode;
+  });
+}
+
+export async function deleteCourseAction(courseId: string) {
+  return guard(async () => {
+    const removed = await deleteCourse("web", (await me()).id, courseId);
+    revalidatePath("/teach");
+    revalidatePath("/dashboard");
+    return removed;
   });
 }
 
