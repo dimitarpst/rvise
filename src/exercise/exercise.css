@@ -10,6 +10,8 @@
   --sx-muted: #6f6a6a;
   --sx-accent: #c8402a;
   --sx-accent-soft: #c8402a1f;
+  --sx-select: #2f5fd0;
+  --sx-warn: #d98a1f;
   --sx-ok: #2e7d5b;
   --sx-ok-soft: #2e7d5b1f;
   --sx-side-x: #dfe6f3;
@@ -28,6 +30,8 @@
   --sx-muted: #a39e9e;
   --sx-accent: #ff8a70;
   --sx-accent-soft: #ff8a7026;
+  --sx-select: #8fb4ff;
+  --sx-warn: #efbf6d;
   --sx-ok: #6fcf9f;
   --sx-ok-soft: #6fcf9f24;
   --sx-side-x: #3c4660;
@@ -41,8 +45,9 @@
 .sx-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .sx-eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--sx-muted); }
 .sx-level { display: inline-flex; gap: 4px; padding: 8px 10px; border-radius: 999px; background: var(--sx-pill); border: 1px solid var(--sx-line); }
-.sx-level i { width: 8px; height: 8px; border-radius: 50%; background: var(--sx-line); }
-.sx-level i.sx-fill { background: var(--sx-ink); }
+.sx-level i { width: 8px; height: 8px; border-radius: 50%; background: var(--sx-ok); }
+.sx-level-2 i { background: var(--sx-warn); }
+.sx-level-3 i { background: var(--sx-accent); }
 .sx-task { margin-top: 10px !important; }
 .sx-muted { color: var(--sx-muted); font-size: 13px; }
 
@@ -54,10 +59,10 @@
 .sx-canvas svg { display: block; width: 100%; height: auto; background: var(--sx-bg); border-radius: 20px; touch-action: none; user-select: none; -webkit-user-select: none; }
 .sx-canvas-small svg { border-radius: 14px; }
 .sx-edge { fill: none; stroke: var(--sx-ink); stroke-width: 2.2; stroke-linecap: round; transition: stroke 0.15s; }
-.sx-edge.sx-on { stroke: var(--sx-accent); stroke-width: 3.2; }
+.sx-edge.sx-on { stroke: var(--sx-select); stroke-width: 3.2; }
 .sx-edge-hit { fill: none; stroke: transparent; stroke-width: 18; cursor: pointer; }
 .sx-arrow { fill: var(--sx-ink); }
-.sx-arrow-on { fill: var(--sx-accent); }
+.sx-arrow-on { fill: var(--sx-select); }
 .sx-vertex circle, .sx-vertex rect { fill: var(--sx-card); stroke: var(--sx-ink); stroke-width: 2.2; transition: stroke 0.15s, stroke-width 0.15s; }
 .sx-vertex.sx-side-X circle { fill: var(--sx-side-x); }
 .sx-vertex.sx-side-Y circle { fill: var(--sx-side-y); }
@@ -65,10 +70,10 @@
 .sx-vertex text.sx-wide { font-size: 12px; font-family: ui-monospace, "JetBrains Mono", Consolas, monospace; }
 .sx-vertex.sx-live { cursor: grab; }
 .sx-vertex.sx-live:active { cursor: grabbing; }
-.sx-vertex.sx-on circle, .sx-vertex.sx-on rect { stroke: var(--sx-accent); stroke-width: 3.4; }
+.sx-vertex.sx-on circle, .sx-vertex.sx-on rect { stroke: var(--sx-select); stroke-width: 3.4; }
 .sx-value rect { fill: var(--sx-ink); }
 .sx-value text { fill: var(--sx-on-ink); font-size: 13px; font-variant-numeric: tabular-nums; }
-.sx-value.sx-on rect { fill: var(--sx-accent); }
+.sx-value.sx-on rect { fill: var(--sx-select); }
 .sx-canvas-small .sx-edge { stroke-width: 3; }
 .sx-canvas-small .sx-vertex circle { r: 22px; stroke-width: 3; }
 .sx-canvas-small .sx-vertex text { font-size: 22px; }
@@ -123,10 +128,11 @@
 .sx-statement:hover:not(:disabled) { border-color: var(--sx-ink); }
 .sx-statement .sx-letter { font-family: ui-monospace, monospace; font-weight: 700; color: var(--sx-muted); }
 .sx-statement .sx-muted { grid-column: 2; font-size: 13px; }
-.sx-statement.sx-picked { border-color: var(--sx-accent); box-shadow: inset 0 0 0 1px var(--sx-accent); }
-.sx-statement.sx-picked .sx-letter { color: var(--sx-accent); }
+.sx-statement.sx-picked { border-color: var(--sx-select); box-shadow: inset 0 0 0 1px var(--sx-select); }
+.sx-statement.sx-picked .sx-letter { color: var(--sx-select); }
 .sx-statement.sx-tried { opacity: 0.6; cursor: default; }
-.sx-statement.sx-found { border-color: var(--sx-accent); text-decoration: line-through; text-decoration-color: var(--sx-accent); }
+.sx-statement.sx-found { border-color: var(--sx-accent); box-shadow: none; text-decoration: line-through; text-decoration-color: var(--sx-accent); }
+.sx-statement.sx-found .sx-letter { color: var(--sx-accent); }
 .sx-statement:disabled { cursor: default; }
 
 /* The checklist is a hint the student opens, or that opens after a wrong attempt. */

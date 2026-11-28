@@ -19,9 +19,30 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "Something wen
  * With `lesson`, exercises come in short runs: a progress bar on top, and a finish screen after the last one.
  * Without it (inside a chat) there is one exercise per panel, and the next one is asked for in the chat.
  */
-export function ExercisePlayer({ api, exerciseId, lesson, homeHref }: { api: PlayerApi; exerciseId: string; lesson?: { length: number }; homeHref?: string }) {
+const LEVELS = ["", "Easy", "Medium", "Hard"];
+
+/** Where a lesson's progress is kept between visits. */
+const stored = (key: string | undefined): Outcome[] => {
+  if (!key || typeof window === "undefined") return [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? "[]") as Outcome[];
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+};
+
+export function ExercisePlayer({ api, exerciseId, lesson, homeHref }: { api: PlayerApi; exerciseId: string; lesson?: { length: number; key?: string }; homeHref?: string }) {
   const [moved, setMoved] = useState<{ from: string; to: string } | null>(null);
-  const [outcomes, setOutcomes] = useState<Outcome[]>([]);
+  const [outcomes, setAll] = useState<Outcome[]>(() => stored(lesson?.key).slice(0, Math.max(0, (lesson?.length ?? 1) - 1)));
+  const setOutcomes = (next: Outcome[]) => {
+    setAll(next);
+    try {
+      if (lesson?.key) localStorage.setItem(lesson.key, JSON.stringify(next));
+    } catch {
+      // Storage is full or switched off: the bar just won't survive a reload.
+    }
+  };
   const [finished, setFinished] = useState<Where | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,9 +94,17 @@ export function ExercisePlayer({ api, exerciseId, lesson, homeHref }: { api: Pla
       api={api}
       id={id}
       progress={lesson ? { done: outcomes.length, total } : undefined}
-      onReflected={(o) => setOutcomes((all) => [...all, o])}
+      onReflected={(o) => setOutcomes([...outcomes, o])}
       onNext={(to) => setMoved({ from: exerciseId, to })}
-      onFinish={lesson ? (where) => setFinished(where) : undefined}
+      onFinish={lesson ? (where) => {
+        // The lesson is over: the next visit starts a new one.
+        try {
+          if (lesson.key) localStorage.removeItem(lesson.key);
+        } catch {
+          // Nothing to clear.
+        }
+        setFinished(where);
+      } : undefined}
     />
   );
 }
@@ -133,7 +162,7 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
   if (!ex || (!graph && !ex.statements)) return error ? <div className="sx sx-card sx-loading">{error}</div> : <ExerciseSkeleton />;
 
   const solved = ex.status === "solved" || !!right;
-  const reflected = !!done || (ex.status === "solved" && !!ex.reflection);
+  const reflected = !!done || (ex.status === "solved" && !ex.needsReflection);
   const attempts = done ? ex.attempts : (right?.attempt ?? wrong?.attempt ?? ex.attempts);
   const brokenStep = !solved && wrong?.brokenStep ? wrong.brokenStep.number : null;
   // The exercise that closes a lesson ends on the finish screen instead of opening another.
@@ -165,11 +194,20 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
 
   const saveReflection = (e: FormEvent) => {
     e.preventDefault();
-    if (!reflection.trim()) return;
     run(async () => {
       const result = await api.reflect(ex.exerciseId, ex.learnerCode, reflection);
-      setDone(result);
       onReflected({ title: ex.concept.title, attempts: right?.attempt ?? ex.attempts, clearReason: result.clearReason });
+      // Nothing written: no feedback to read, so go straight on.
+      if (result.skipped) {
+        api.note?.("The student skipped the one-sentence reason.");
+        if (last && onFinish) return onFinish({ learnerCode: ex.learnerCode, courseId: ex.courseId });
+        const opened = await api.next(ex.learnerCode, ex.courseId);
+        if (opened) return onNext(opened.exerciseId);
+        setDone(result);
+        setHandedOn(true);
+        return;
+      }
+      setDone(result);
       api.note?.(`The student wrote their reflection: "${reflection.trim()}".${result.clearReason ? "" : " It gave no clear reason, so the same idea comes back once more."} Feedback shown: ${result.feedback} Next up: ${result.next.title}, level ${result.next.level}.`);
     });
   };
@@ -213,8 +251,8 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
 
       <header className="sx-head">
         <p className="sx-eyebrow">{ex.concept.title}</p>
-        <span className="sx-level" title={`Level ${ex.level} of 3`} aria-label={`Level ${ex.level} of 3`}>
-          {[1, 2, 3].map((n) => <i key={n} className={n <= ex.level ? "sx-fill" : undefined} />)}
+        <span className={`sx-level sx-level-${ex.level}`} title={LEVELS[ex.level]} aria-label={`Difficulty: ${LEVELS[ex.level]}`}>
+          {Array.from({ length: ex.level }, (_, n) => <i key={n} />)}
         </span>
       </header>
       <h2 className="sx-prompt">{ex.task}</h2>
@@ -290,7 +328,7 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
       <div className={`sx-foot sx-foot-${state}`} key={state}>
         {state === "wrong" && wrong && (
           <div className="sx-verdict" role="status">
-            <b>{ex.statements ? "Not that one." : "Not yet."}</b>
+            <b>{ex.statements ? "Not that one" : "Not quite"}</b>
             <p>{wrong.hint}</p>
           </div>
         )}
@@ -307,17 +345,14 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
         {state === "right" && (
           <form onSubmit={saveReflection}>
             <div className="sx-verdict" role="status">
-              <b>{attempts > 1 ? `Correct, on try ${attempts}.` : "Correct, first try."}</b>
+              <b>Correct{attempts > 1 ? "" : ", first try"}</b>
               {right && <p>{right.whatWasWrong}</p>}
-              <label htmlFor={`r-${ex.exerciseId}`}>
-                {ex.statements ? "In your own words: what should it say, and why?" : ex.kind === "flow" ? "In your own words: why does that step lead to the other?" : "In your own words: why was it wrong?"}
-              </label>
-              <textarea id={`r-${ex.exerciseId}`} rows={2} maxLength={600} value={reflection} onChange={(e) => setReflection(e.target.value)}
-                placeholder="One sentence is enough" />
+              <textarea id={`r-${ex.exerciseId}`} rows={1} maxLength={600} value={reflection} onChange={(e) => setReflection(e.target.value)}
+                aria-label="Why was it wrong? Optional" placeholder="Why was it wrong? One line, if you like" />
             </div>
             <div className="sx-foot-row">
-              <span className="sx-muted">Saying why is what makes it stick.</span>
-              <button type="submit" className="sx-button sx-button-big" disabled={busy || !reflection.trim()}>{busy ? "Saving…" : "Continue"}</button>
+              <span className="sx-muted">{reflection.trim() ? "" : "Optional. Saying why moves you up a level faster."}</span>
+              <button type="submit" className="sx-button sx-button-big" disabled={busy}>{busy ? "…" : "Continue"}</button>
             </div>
           </form>
         )}
@@ -325,15 +360,15 @@ function Round({ api, id, progress, onReflected, onNext, onFinish }: {
         {state === "done" && (
           <>
             <div className="sx-verdict" role="status">
-              <b>{done && !done.clearReason ? "Fixed, but the reason isn't clear yet." : "Done."}</b>
-              <p className="sx-quote">{done ? reflection.trim() : ex.reflection}</p>
-              <p>{done ? done.feedback : ex.reflectionFeedback}</p>
+              <b>{done && !done.clearReason ? "Correct, but that wasn't a reason yet" : "Correct"}</b>
+              {(done ? done.feedback : ex.reflectionFeedback) && <p>{done ? done.feedback : ex.reflectionFeedback}</p>}
+              {done && !done.clearReason && <p className="sx-muted">This idea comes back once more.</p>}
             </div>
             {handedOn ? (
               <p className="sx-muted">Asked for in the chat. The next exercise opens below.</p>
             ) : (
               <div className="sx-foot-row">
-                <span className="sx-muted">{last ? "That was the last one of this lesson." : done ? `Next: ${done.next.title}` : ""}</span>
+                <span />
                 <button type="button" className="sx-button sx-button-big" disabled={busy} onClick={openNext}>{busy ? "Opening…" : last ? "Finish" : "Continue"}</button>
               </div>
             )}

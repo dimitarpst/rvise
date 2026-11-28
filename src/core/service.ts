@@ -17,7 +17,7 @@ export { Refused, type Via };
 type ExerciseRow = {
   id: string; learner: string; course_id: string; concept_id: string; spec: string; planted: string; status: "open" | "solved";
   attempts: number; misconception: string | null; reflection: string | null; reflection_feedback: string | null;
-  /** 1 if the reflection gave a clear reason, 0 if not, null before it is written. */
+  /** 1 if the reflection gave a clear reason, 0 if not, null before it is written or when it was skipped (reflection is then ""). */
   reflection_clear: number | null;
   created_at: number; solved_at: number | null;
 };
@@ -39,7 +39,7 @@ function shape(r: ExerciseRow, k: Concept) {
       kind: "statement" as const, spec, title: k.title, task: statementTask(k, spec.shown.length), steps: [...statementSteps] as string[],
       edits: [] as string[], misconceptions: {} as Record<string, string>,
       /** The rule the planted mistake broke, in words. Only for after the exercise is solved. */
-      plantedStep: `The lecture says, on slide ${planted.slide}: "${planted.right}" ${planted.why}`,
+      plantedStep: `Slide ${planted.slide} says: "${planted.right}"`,
       plantedAt: `the sentence "${planted.wrong}". The lecture says, on slide ${planted.slide}: "${planted.right}" ${planted.why}`,
       secret: [] as string[],
     };
@@ -47,7 +47,7 @@ function shape(r: ExerciseRow, k: Concept) {
   if (spec.template === "flow") {
     const planted = JSON.parse(r.planted) as FlowPlant;
     const name = (id: string) => spec.graph.vertices.find((v) => v.id === id)?.label ?? id;
-    const says = `In the lecture (slide ${planted.slide}), "${name(planted.was[0])}" leads to "${name(planted.was[1])}".`;
+    const says = `On slide ${planted.slide}, "${name(planted.was[0])}" leads to "${name(planted.was[1])}".`;
     return {
       kind: "flow" as const, spec, planted, title: k.title, task: flowTask(k), steps: [...flowSteps] as string[],
       edits: { edges: true, values: false }, misconceptions: {} as Record<string, string>,
@@ -145,8 +145,8 @@ function progressOf(code: string, c: Course) {
     const firstTry = solved.filter((r) => r.attempts === 1).length;
     // Fixed it, but the reflection gave no clear reason.
     const unexplained = solved.filter((r) => r.reflection_clear === 0).length;
-    // Only a first-try fix with a clear reason moves the level up.
-    const sure = solved.filter((r) => r.attempts === 1 && r.reflection_clear !== 0).length;
+    // Only a first-try fix with a clear reason moves the level up. Skipping the reason neither raises nor repeats.
+    const sure = solved.filter((r) => r.attempts === 1 && r.reflection_clear === 1).length;
     const seen: Record<string, number> = {};
     for (const r of mine) if (r.misconception) seen[r.misconception] = (seen[r.misconception] ?? 0) + 1;
     return {
@@ -204,7 +204,7 @@ function view(r: ExerciseRow) {
     edits: x.kind === "statement" ? { edges: false, values: false } : x.edits,
     status: r.status,
     attempts: r.attempts,
-    needsReflection: r.status === "solved" && !r.reflection,
+    needsReflection: r.status === "solved" && r.reflection === null,
   };
 }
 
@@ -250,8 +250,8 @@ export function nextExercise(via: Via, learnerCode: string, courseId: string, co
     learner(learnerCode);
     const c = courseFor(learnerCode, courseId);
     const last = exercisesOf(learnerCode, c.id).at(-1);
-    if (last && (last.status === "open" || !last.reflection)) {
-      return { ...view(last), resumed: true, why: last.status === "open" ? "This exercise is still open." : "Write the reflection for this exercise first." };
+    if (last && (last.status === "open" || last.reflection === null)) {
+      return { ...view(last), resumed: true, why: last.status === "open" ? "This exercise is still open." : "Say why it was wrong, or skip that, to close this exercise first." };
     }
     const pick = choose(learnerCode, c, conceptId);
     const k = concept(c, pick.conceptId);
@@ -317,9 +317,9 @@ function submitPick(r: ExerciseRow, c: Course, k: Concept, spec: StatementSpec, 
   if (correct) {
     return {
       correct: true as const, attempt,
-      whatWasWrong: `The lecture says, on slide ${planted.slide}: "${planted.right}" ${planted.why}`,
+      whatWasWrong: `Slide ${planted.slide} says: "${planted.right}"`,
       concept: k.summary, source,
-      next: "Now write one sentence: what should that sentence say, and why?",
+      next: "The student can now say in one sentence why it was wrong. That is optional.",
       needsReflection: true,
     };
   }
@@ -349,9 +349,9 @@ function submitFlow(r: ExerciseRow, c: Course, k: Concept, spec: FlowSpec, answe
     const name = (id: string) => spec.graph.vertices.find((v) => v.id === id)?.label ?? id;
     return {
       correct: true as const, attempt,
-      whatWasWrong: `The arrow from "${name(planted.shown[0])}" to "${name(planted.shown[1])}" was the planted mistake. In the lecture (slide ${planted.slide}), "${name(planted.was[0])}" leads to "${name(planted.was[1])}".`,
+      whatWasWrong: `On slide ${planted.slide}, "${name(planted.was[0])}" leads to "${name(planted.was[1])}".`,
       concept: k.summary, source,
-      next: "Now write one sentence: why does that step lead to the other?",
+      next: "The student can now say in one sentence why it was wrong. That is optional.",
       needsReflection: true,
     };
   }
@@ -399,10 +399,10 @@ export function submitFix(via: Via, exerciseId: string, learnerCode: string, gra
       return {
         correct: true as const,
         attempt,
-        whatWasWrong: `The planted mistake was at ${where(planted)}: ${t.steps[planted.step]}`,
+        whatWasWrong: `It was ${where(planted)}. ${t.steps[planted.step]}`,
         concept: k.summary,
         source: sourceOf(c, k),
-        next: "Now write one sentence: why was the diagram wrong, and what made it easy or hard to spot?",
+        next: "The student can now say in one sentence why it was wrong. That is optional.",
         needsReflection: true,
       };
     }
@@ -427,16 +427,25 @@ export function submitFix(via: Via, exerciseId: string, learnerCode: string, gra
 }
 
 /**
- * Takes the one-sentence reflection that closes an exercise. It is never refused. A sentence with no clear
+ * Takes the one-sentence reflection that closes an exercise. It is optional: an empty text skips it, with no
+ * feedback, no level-up and no repeat. A sentence is never refused. A sentence with no clear
  * reason in it is recorded as such: the concept comes back once more, and the lecturer sees the count.
  */
 export function submitReflection(via: Via, exerciseId: string, learnerCode: string, text: string) {
   return step(via, "submit_reflection", { learner: learnerCode, exerciseId, input: { text } }, async () => {
     const r = owned(exerciseId, learnerCode);
-    if (r.status !== "solved") throw new Refused("Fix the diagram first; the reflection comes after.");
-    if (r.reflection) throw new Refused("This exercise already has its reflection.");
-    if (!text.trim()) throw new Refused("Write a sentence: why was the diagram wrong?");
+    if (r.status !== "solved") throw new Refused("Solve the exercise first; the reflection comes after.");
+    if (r.reflection !== null) throw new Refused("This exercise is already closed.");
     const clean = text.trim().slice(0, 600);
+    if (!clean) {
+      const c = course(r.course_id);
+      db().prepare("UPDATE exercises SET reflection = '' WHERE id = ?").run(exerciseId);
+      const upcoming = choose(learnerCode, c);
+      return {
+        skipped: true, clearReason: true, feedback: "", progress: progressOf(learnerCode, c),
+        next: { conceptId: upcoming.conceptId, title: concept(c, upcoming.conceptId).title, level: upcoming.level, why: upcoming.why },
+      };
+    }
     const c = course(r.course_id);
     const k = concept(c, r.concept_id);
     const x = shape(r, k);
@@ -450,6 +459,7 @@ export function submitReflection(via: Via, exerciseId: string, learnerCode: stri
     const progress = progressOf(learnerCode, c);
     const upcoming = choose(learnerCode, c);
     return {
+      skipped: false,
       /** False when the student fixed the diagram but the sentence gave no clear reason. */
       clearReason: judged.clear,
       feedback,
@@ -572,7 +582,7 @@ export function classOverview(via: Via, courseId: string, lecturerLearnerCode?: 
         })).sort((a, b) => b.learners - a.learners || b.exercises - a.exercises),
       };
     });
-    const reflections = (db().prepare("SELECT concept_id, reflection FROM exercises WHERE course_id = ? AND reflection IS NOT NULL ORDER BY solved_at DESC LIMIT 12").all(c.id) as
+    const reflections = (db().prepare("SELECT concept_id, reflection FROM exercises WHERE course_id = ? AND reflection IS NOT NULL AND reflection != '' ORDER BY solved_at DESC LIMIT 12").all(c.id) as
       { concept_id: string; reflection: string }[]).map((x) => ({ conceptId: x.concept_id, text: x.reflection }));
     return { courseId: c.id, title: c.title, learners: learners.size, exercises: rows.filter((r) => r.attempts > 0).length, concepts, reflections };
   });

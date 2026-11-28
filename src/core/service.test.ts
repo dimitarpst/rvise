@@ -29,7 +29,6 @@ describe("the learning loop", () => {
     const held = await nextExercise("web", learnerCode, COURSE);
     expect(held.exerciseId).toBe(ex.exerciseId);
     expect(held.needsReflection).toBe(true);
-    await expect(submitReflection("web", ex.exerciseId, learnerCode, "   ")).rejects.toThrow();
 
     const done = await submitReflection("web", ex.exerciseId, learnerCode, REFLECTION);
     expect(done.clearReason).toBe(true);
@@ -102,7 +101,9 @@ describe("the reflection check", () => {
     // Taken on the first try, labelled, and the level does not go up.
     const done = await submitReflection("web", ex.exerciseId, learnerCode, empty);
     expect(done.clearReason).toBe(false);
-    expect(done.feedback).toMatch(/rule/i);
+    // The rule is stated back, short, without telling them again that they fixed it.
+    expect(done.feedback.length).toBeGreaterThan(10);
+    expect(done.feedback).not.toMatch(/you fixed|rule that was broken/i);
     expect(done.progress.concepts[0]).toMatchObject({ solved: 1, firstTry: 1, fixedButCouldNotSayWhy: 1, level: 2 });
     expect(done.next.conceptId).toBe("degree");
 
@@ -123,6 +124,28 @@ describe("the reflection check", () => {
     expect(tooVague("idk the graph was just bad")).toBe(true);
     expect(tooVague("A loop has two ends at its vertex, so it counts twice.")).toBe(false);
     expect(tooVague("The complement kept a pair that G already joins.")).toBe(false);
+  });
+});
+
+describe("skipping the reflection", () => {
+  it("closes the exercise with no feedback, no level-up and no repeat", async () => {
+    const { learnerCode } = await startPractice("web", COURSE);
+    const ex = await nextExercise("web", learnerCode, COURSE, "degree");
+    await submitFix("web", ex.exerciseId, learnerCode, solution(specOf(ex.exerciseId)));
+    expect((await nextExercise("web", learnerCode, COURSE)).needsReflection).toBe(true);
+
+    const skipped = await submitReflection("web", ex.exerciseId, learnerCode, "   ");
+    expect(skipped).toMatchObject({ skipped: true, feedback: "" });
+    expect(skipped.progress.concepts[0]).toMatchObject({ solved: 1, firstTry: 1, fixedButCouldNotSayWhy: 0, level: 2 });
+    expect(skipped.next.conceptId).not.toBe("degree");
+    await expect(submitReflection("web", ex.exerciseId, learnerCode, "Now I want to say it.")).rejects.toThrow(/already closed/);
+
+    const next = await nextExercise("web", learnerCode, COURSE);
+    expect(next.exerciseId).not.toBe(ex.exerciseId);
+    // A skipped reason is not shown to the lecturer as a student's words, and is not counted against anyone.
+    const klass = await classOverview("web", COURSE);
+    expect(klass.reflections).toEqual([]);
+    expect(klass.concepts[0].fixedButCouldNotSayWhy).toEqual({ exercises: 0, learners: 0 });
   });
 });
 

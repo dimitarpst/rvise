@@ -240,7 +240,7 @@ export function GraphCanvas(props: {
             </>
           ) : vertex && edits.edges ? (
             <>
-              <span>From {vertex.label}: tap {boxes ? "the box it leads to" : "another vertex"} to add {graph.directed ? "an arrow" : "an edge"}.</span>
+              <span>{boxes ? `From ${vertex.label}: now tap the box it leads to.` : `From ${vertex.label}: tap another vertex to add ${graph.directed ? "an arrow" : "an edge"}.`}</span>
               <button type="button" className="sx-link" onClick={() => setSelected(null)}>Cancel</button>
             </>
           ) : edge && edits.edges ? (
