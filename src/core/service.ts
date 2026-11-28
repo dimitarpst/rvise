@@ -24,6 +24,9 @@ type ExerciseRow = {
 
 type AnySpec = ExerciseSpec | StatementSpec | FlowSpec;
 
+/** Where the lecture covers a concept, for pointing the student back to it. A course with several lecture files names the file. */
+const sourceOf = (c: Course, k: Concept) => `${k.file ?? c.lecture}, ${k.source}`;
+
 const misText = (k: Concept, code: string) => (k.template === "statement" || k.template === "flow" ? code : (templates[k.template].misconceptions[code] ?? code));
 const where = (f: Finding) => (f.vertices.length === 1 ? `vertex ${f.vertices[0]}` : `the pair ${f.vertices.join(" and ")}`);
 
@@ -96,7 +99,7 @@ export function listCourses(via: Via, learnerCode?: string) {
   return step(via, "list_courses", { learner: learnerCode }, () => {
     const mine = learnerCode ? enrolledCourseIds(learnerCode) : [];
     const owner = learnerCode ? userByLearner(learnerCode)?.id : undefined;
-    const rows = db().prepare("SELECT id, data, owner, status FROM courses ORDER BY owner IS NOT NULL, title").all() as { id: string; data: string; owner: string | null; status: string }[];
+    const rows = db().prepare("SELECT id, data, owner, status FROM courses ORDER BY owner IS NOT NULL, rowid DESC").all() as { id: string; data: string; owner: string | null; status: string }[];
     return rows.filter((r) => !r.owner || (owner && r.owner === owner) || (r.status === "published" && mine.includes(r.id)))
       .map((r) => ({ c: JSON.parse(r.data) as Course, open: !r.owner })).map(({ c, open }) => ({
         courseId: c.id, title: c.title, lecture: c.lecture, openToEveryone: open,
@@ -107,7 +110,8 @@ export function listCourses(via: Via, learnerCode?: string) {
 
 /** The course a learner most likely means when they name none: the one they practiced last, else the last one they joined, else the open one. */
 export function defaultCourse(learnerCode?: string): string {
-  const open = (db().prepare("SELECT id FROM courses WHERE owner IS NULL ORDER BY rowid LIMIT 1").get() as { id: string }).id;
+  // The open course loaded last is the one a visitor meets first.
+  const open = (db().prepare("SELECT id FROM courses WHERE owner IS NULL ORDER BY rowid DESC LIMIT 1").get() as { id: string }).id;
   if (!learnerCode) return open;
   const last = db().prepare("SELECT course_id FROM exercises WHERE learner = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(learnerCode) as { course_id: string } | undefined;
   if (last && allowed(learnerCode, last.course_id)) return last.course_id;
@@ -190,7 +194,7 @@ function view(r: ExerciseRow) {
     exerciseId: r.id,
     learnerCode: r.learner,
     courseId: c.id,
-    concept: { conceptId: k.id, title: k.title, source: `${c.lecture}, ${k.source}` },
+    concept: { conceptId: k.id, title: k.title, source: sourceOf(c, k) },
     /** "diagram" and "flow": repair a drawing. "statement": find the sentence that isn't what the lecture says. */
     kind: x.kind,
     level: x.spec.level,
@@ -309,7 +313,7 @@ function submitPick(r: ExerciseRow, c: Course, k: Concept, spec: StatementSpec, 
   d.prepare("INSERT INTO attempts (exercise_id, learner, at, graph, correct, step, misconception, planted_fixed) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)")
     .run(r.id, r.learner, Date.now(), JSON.stringify({ pick: chosen.id }), correct ? 1 : 0, correct ? null : 0, correct ? 1 : 0);
   d.prepare("UPDATE exercises SET attempts = ?, status = ?, solved_at = ? WHERE id = ?").run(attempt, correct ? "solved" : "open", correct ? Date.now() : null, r.id);
-  const source = `${c.lecture}, ${k.source}`;
+  const source = sourceOf(c, k);
   if (correct) {
     return {
       correct: true as const, attempt,
@@ -340,7 +344,7 @@ function submitFlow(r: ExerciseRow, c: Course, k: Concept, spec: FlowSpec, answe
   d.prepare("INSERT INTO attempts (exercise_id, learner, at, graph, correct, step, misconception, planted_fixed) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)")
     .run(r.id, r.learner, Date.now(), JSON.stringify(parsed.data), verdict.correct ? 1 : 0, verdict.correct ? null : 0, verdict.plantedFixed ? 1 : 0);
   d.prepare("UPDATE exercises SET attempts = ?, status = ?, solved_at = ? WHERE id = ?").run(attempt, verdict.correct ? "solved" : "open", verdict.correct ? Date.now() : null, r.id);
-  const source = `${c.lecture}, ${k.source}`;
+  const source = sourceOf(c, k);
   if (verdict.correct) {
     const name = (id: string) => spec.graph.vertices.find((v) => v.id === id)?.label ?? id;
     return {
@@ -397,7 +401,7 @@ export function submitFix(via: Via, exerciseId: string, learnerCode: string, gra
         attempt,
         whatWasWrong: `The planted mistake was at ${where(planted)}: ${t.steps[planted.step]}`,
         concept: k.summary,
-        source: `${c.lecture}, ${k.source}`,
+        source: sourceOf(c, k),
         next: "Now write one sentence: why was the diagram wrong, and what made it easy or hard to spot?",
         needsReflection: true,
       };
@@ -417,7 +421,7 @@ export function submitFix(via: Via, exerciseId: string, learnerCode: string, gra
       newMistakes: verdict.introduced,
       brokenStep: verdict.step === null ? null : { number: verdict.step + 1, text: verdict.stepText },
       hint,
-      source: `${c.lecture}, ${k.source}`,
+      source: sourceOf(c, k),
     };
   });
 }
@@ -479,7 +483,7 @@ export function explain(via: Via, exerciseId: string, learnerCode: string, quest
       planted: solved ? x.plantedAt : null,
       secret: solved ? [] : x.secret,
     });
-    return { answer, source: `${c.lecture}, ${k.source}`, solved };
+    return { answer, source: sourceOf(c, k), solved };
   });
 }
 
@@ -504,7 +508,7 @@ export function exerciseContext(via: Via, exerciseId: string, learnerCode: strin
       status: r.status,
       kind: x.kind,
       level: x.spec.level,
-      concept: { title: k.title, summary: sealed ? null : k.summary, source: `${c.lecture}, ${k.source}` },
+      concept: { title: k.title, summary: sealed ? null : k.summary, source: sourceOf(c, k) },
       /** The text of the slides this concept is on, when the lecture was uploaded. Name the slide number when you use it. */
       lectureSlides: sealed ? [] : excerpts(c.id, k),
       task: x.task,

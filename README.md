@@ -160,7 +160,7 @@ Out for now:
 | An exercise type for concepts with no diagram: find the false sentence | Functional |
 | Answers grounded in the slide text, with slide numbers; lecture search | Functional |
 | Lecturer class view and step log | Functional |
-| The demo course | Preloaded: its five concepts were written by hand; its slides were loaded with `scripts/add-lecture.mts` |
+| The open demo courses | "Practical Minimum": three real lectures read by the upload pipeline (`scripts/read-lectures.mts`), reviewed by hand, and loaded as an open course (`scripts/open-course.mts`). "Discrete Maths: Graph Theory": five concepts written by hand, with hand-written diagram types. The lecture files themselves are not in this repository |
 | Diagram exercises for a new lecture | The five graph theory types where a concept matches one; a flow diagram where the slides show a process of 4 to 6 steps; the sentence exercise otherwise |
 | Connecting an assistant to an account | By a personal code the student says once. No OAuth on the connector yet |
 | Editing a concept or sentence as a lecturer | Remove only, no editing yet |

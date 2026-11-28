@@ -3,8 +3,8 @@ import {
   courseByCode, coursesTaught, createCourse, guest, joinCourse, JOIN_CODE_LENGTH, newCodeForCourse, publishCourse, saveCourse, setRole, signIn, userByLearner,
 } from "./accounts";
 import { demoCourse } from "./course";
-import { resetDb } from "./db";
-import { classOverview, getProgress, listCourses, nextExercise, startPractice } from "./service";
+import { db, resetDb } from "./db";
+import { classOverview, defaultCourse, getProgress, listCourses, nextExercise, startPractice } from "./service";
 
 process.env.DATABASE_FILE = ":memory:";
 process.env.COACH = "off";
@@ -149,5 +149,22 @@ describe("who sees the class", () => {
     await expect(saveCourse("web", other.id, course.courseId, { title: "Mine now" })).rejects.toThrow(/your courses/);
     await expect(publishCourse("web", other.id, course.courseId, false)).rejects.toThrow(/your courses/);
     await expect(newCodeForCourse("web", other.id, course.courseId)).rejects.toThrow(/your courses/);
+  });
+});
+
+describe("open courses", () => {
+  it("makes the open course loaded last the default, and still lists the older one", async () => {
+    expect(defaultCourse()).toBe(demoCourse.id);
+    db().prepare("INSERT INTO courses (id, title, data, status) VALUES ('newer', 'Newer open course', ?, 'published')")
+      .run(JSON.stringify({ id: "newer", title: "Newer open course", lecture: "2 lectures", concepts: [{ ...demoCourse.concepts[0], file: "Week 1" }] }));
+    expect(defaultCourse()).toBe("newer");
+    expect((await listCourses("web")).map((c) => c.courseId)).toEqual(["newer", demoCourse.id]);
+    // A student keeps going where they last practiced, whatever the default is.
+    const { learnerCode } = await startPractice("web", demoCourse.id);
+    await nextExercise("web", learnerCode, demoCourse.id);
+    expect(defaultCourse(learnerCode)).toBe(demoCourse.id);
+    // With several lecture files, the source names the file the concept is in.
+    const fresh = await startPractice("web", "newer");
+    expect((await nextExercise("web", fresh.learnerCode, "newer")).concept.source).toBe("Week 1, slides 5 to 7");
   });
 });
