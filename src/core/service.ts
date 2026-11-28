@@ -9,13 +9,17 @@ import { check, generate, type ExerciseSpec } from "./exercise";
 import { buildFlow, checkFlow, flowSteps, flowTask, type FlowPlant, type FlowSpec } from "./flow";
 import { GraphSchema, type Graph } from "./graph";
 import { excerpts } from "./lecture";
+import { buildSpot, isSpot, spotParts, spotSays, spotSteps, spotTask, type SpotFix, type SpotPlant, type SpotSpec } from "./spot";
+import { tinted } from "./tint";
 import { buildStatements, statementSteps, statementTask, type StatementSpec } from "./statement";
 import { templates, type Finding, type Level } from "./templates";
 
 export { Refused, type Via };
 
 type ExerciseRow = {
-  id: string; learner: string; course_id: string; concept_id: string; spec: string; planted: string; status: "open" | "solved";
+  id: string; learner: string; course_id: string; concept_id: string; spec: string; planted: string;
+  /** open, solved by the student, or shown: a tapped exercise missed twice, where the answer was shown instead. */
+  status: "open" | "solved" | "shown";
   attempts: number; misconception: string | null; reflection: string | null; reflection_feedback: string | null;
   /** 1 for a right reason, 0 for a wrong one or "I don't know" (the idea then comes back once), null before it is written or for a partly right one. */
   reflection_clear: number | null;
@@ -24,12 +28,29 @@ type ExerciseRow = {
   created_at: number; solved_at: number | null;
 };
 
-type AnySpec = ExerciseSpec | StatementSpec | FlowSpec;
+type AnySpec = ExerciseSpec | StatementSpec | FlowSpec | SpotSpec;
+
+/** What a checked answer comes back as. Every kind of exercise answers in the same two shapes. */
+type Hit = {
+  correct: true; attempt: number; whatWasWrong: string; concept: string; source: string; next: string; needsReflection: true;
+  /** For a tapped exercise: how the changed part reads once put right. */
+  fix: SpotFix | null;
+};
+type Miss = {
+  correct: false; attempt: number; unchanged: boolean; originalMistakeFixed: boolean; newMistakes: number;
+  brokenStep: { number: number; text: string | null } | null; hint: string; source: string;
+  /** For a tapped exercise: the parts to look at again. Code picks them; the changed part is among them. */
+  look: string[];
+  /** Set when this miss ended the exercise: the answer, shown instead of asked for again. */
+  shown: { id: string; whatWasWrong: string; fix: SpotFix | null } | null;
+};
+
+const NEXT_IS_WHY = "Now the student says in one sentence why it was wrong. \"I don't know\" is accepted; gibberish is not.";
 
 /** Where the lecture covers a concept, for pointing the student back to it. A course with several lecture files names the file. */
 const sourceOf = (c: Course, k: Concept) => `${k.file ?? c.lecture}, ${k.source}`;
 
-const misText = (k: Concept, code: string) => (k.template === "statement" || k.template === "flow" ? code : (templates[k.template].misconceptions[code] ?? code));
+const misText = (k: Concept, code: string) => (k.template === "statement" || k.template === "flow" || isSpot(k.template) ? code : (templates[k.template].misconceptions[code] ?? code));
 const where = (f: Finding) => (f.vertices.length === 1 ? `vertex ${f.vertices[0]}` : `the pair ${f.vertices.join(" and ")}`);
 
 /** What both kinds of exercise have in common, so the rest of this file doesn't care which one it holds. */
@@ -58,11 +79,23 @@ function shape(r: ExerciseRow, k: Concept) {
       secret: [] as string[],
     };
   }
-  const ex = generate(spec);
-  const t = templates[spec.template];
+  if (isSpot(spec.template)) {
+    const planted = JSON.parse(r.planted) as SpotPlant;
+    const tapped = spec as SpotSpec;
+    return {
+      kind: "spot" as const, spec: tapped, planted, title: k.title, task: spotTask(tapped.template), steps: [...spotSteps[tapped.template]] as string[],
+      edits: [] as string[], misconceptions: {} as Record<string, string>,
+      plantedStep: spotSays(planted),
+      plantedAt: `${planted.shown}. ${spotSays(planted)}`,
+      secret: [] as string[],
+    };
+  }
+  const drawn = spec as ExerciseSpec;
+  const ex = generate(drawn);
+  const t = templates[drawn.template];
   const planted = JSON.parse(r.planted) as Finding;
   return {
-    kind: "diagram" as const, spec, ex, title: ex.title, task: ex.task, steps: [...ex.steps] as string[], edits: ex.edits,
+    kind: "diagram" as const, spec: drawn, ex, title: ex.title, task: ex.task, steps: [...ex.steps] as string[], edits: ex.edits,
     misconceptions: t.misconceptions,
     plantedStep: t.steps[planted.step],
     plantedAt: `${where(planted)}: ${t.steps[planted.step]}`,
@@ -196,14 +229,18 @@ function view(r: ExerciseRow) {
     exerciseId: r.id,
     learnerCode: r.learner,
     courseId: c.id,
+    /** False for a course a student made from their own material: no lecturer has looked at what was read from it. */
+    reviewed: !c.personal,
     concept: { conceptId: k.id, title: k.title, source: sourceOf(c, k) },
-    /** "diagram" and "flow": repair a drawing. "statement": find the sentence that isn't what the lecture says. */
+    /** "diagram" and "flow": repair a drawing. "statement": find the sentence that isn't what the lecture says. "spot": tap the changed part of a chart, two groups or a piece of code. */
     kind: x.kind,
+    /** For "spot": which of the three it is. */
+    form: x.kind === "spot" ? x.spec.template : null,
     level: x.spec.level,
     title: x.title,
     task: x.task,
     steps: x.steps,
-    edits: x.kind === "statement" ? { edges: false, values: false } : x.edits,
+    edits: x.kind === "statement" || x.kind === "spot" ? { edges: false, values: false } : x.edits,
     status: r.status,
     attempts: r.attempts,
     needsReflection: r.status === "solved" && r.reflection === null,
@@ -233,7 +270,10 @@ function choose(code: string, c: Course, wanted?: string): { conceptId: string; 
     const before = rows.filter((r) => r.concept_id === last.concept_id).at(-2);
     if (!before || before.reflection_clear !== 0) {
       const spec = JSON.parse(last.spec) as ExerciseSpec;
-      return { conceptId: last.concept_id, level: spec.level, why: "You fixed the last one, but the reason wasn't clear yet, so here is the same idea once more." };
+      return {
+        conceptId: last.concept_id, level: spec.level,
+        why: last.status === "shown" ? "The last one had to be shown to you, so here is the same idea once more." : "You fixed the last one, but the reason wasn't clear yet, so here is the same idea once more.",
+      };
     }
   }
   const weakest = [...progress.concepts].sort((a, b) => a.mastery - b.mastery || a.solved - b.solved)[0];
@@ -248,7 +288,7 @@ function choose(code: string, c: Course, wanted?: string): { conceptId: string; 
 
 /** Hands out the next exercise. The previous one must be finished, reflection included. */
 export function nextExercise(via: Via, learnerCode: string, courseId: string, conceptId?: string) {
-  return step(via, "next_exercise", { learner: learnerCode, input: { courseId, conceptId } }, () => {
+  return step(via, "next_exercise", { learner: learnerCode, input: { courseId, conceptId } }, async () => {
     learner(learnerCode);
     const c = courseFor(learnerCode, courseId);
     const last = exercisesOf(learnerCode, c.id).at(-1);
@@ -259,7 +299,7 @@ export function nextExercise(via: Via, learnerCode: string, courseId: string, co
     const k = concept(c, pick.conceptId);
     const seed = randomBytes(4).readUInt32BE(0);
     let spec: AnySpec;
-    let planted: Finding | Statement | FlowPlant;
+    let planted: Finding | Statement | FlowPlant | SpotPlant;
     const before = exercisesOf(learnerCode, c.id).filter((r) => r.concept_id === k.id).at(-1);
     if (k.template === "statement") {
       ({ spec, planted } = buildStatements(k, pick.level, seed, before ? (JSON.parse(before.planted) as Statement).id : undefined));
@@ -267,6 +307,11 @@ export function nextExercise(via: Via, learnerCode: string, courseId: string, co
       // Not the same arrow twice in a row.
       const last = before ? (JSON.parse(before.planted) as FlowPlant).was : undefined;
       ({ spec, planted } = buildFlow(k, pick.level, seed, last?.join(">")));
+    } else if (isSpot(k.template)) {
+      // Not the same part twice in a row.
+      const made = buildSpot(k, pick.level, seed, before ? (JSON.parse(before.planted) as SpotPlant).id : undefined);
+      spec = { ...made.spec, shown: await tinted(made.spec.shown) };
+      planted = made.planted;
     } else {
       spec = { template: k.template, level: pick.level, seed, ...(pick.focus ? { focus: pick.focus } : {}) };
       planted = generate(spec).planted;
@@ -286,6 +331,10 @@ export function loadExercise(via: Via, exerciseId: string) {
     const last = db().prepare("SELECT graph FROM attempts WHERE exercise_id = ? ORDER BY id DESC LIMIT 1").get(exerciseId) as { graph: string } | undefined;
     const ex = x.kind === "diagram" ? x.ex : null;
     const drawing = x.kind === "flow" ? x.spec.graph : (ex?.broken ?? null);
+    const tapped = x.kind === "statement" || x.kind === "spot";
+    const tried = tapped
+      ? (db().prepare("SELECT graph FROM attempts WHERE exercise_id = ? AND correct = 0 ORDER BY id").all(exerciseId) as { graph: string }[]).map((a) => (JSON.parse(a.graph) as { pick: string }).pick)
+      : [];
     return {
       ...view(r),
       graph: drawing,
@@ -294,48 +343,65 @@ export function loadExercise(via: Via, exerciseId: string) {
       referenceTitle: ex?.referenceTitle ?? null,
       /** For a statement exercise: the sentences, one of which was changed, and the ones already tried. */
       statements: x.kind === "statement" ? x.spec.shown : null,
-      tried: x.kind === "statement"
-        ? (db().prepare("SELECT graph FROM attempts WHERE exercise_id = ? AND correct = 0 ORDER BY id").all(exerciseId) as { graph: string }[]).map((a) => (JSON.parse(a.graph) as { pick: string }).pick)
-        : [],
+      tried,
+      /** For a chart, groups or code exercise: what is shown, with one part changed. */
+      spot: x.kind === "spot" ? x.spec.shown : null,
+      /** The parts to look at again after a miss. */
+      look: x.kind === "spot" && r.status === "open" && tried.length ? x.planted.near : [],
+      /** Once a tapped exercise is over: which part it was, and how it reads when put right. */
+      answer: tapped && r.status !== "open"
+        ? (x.kind === "spot"
+          ? { id: x.planted.id, whatWasWrong: x.plantedStep, fix: x.planted.fix as SpotFix | null }
+          : { id: (JSON.parse(r.planted) as Statement).id, whatWasWrong: x.plantedStep, fix: null as SpotFix | null })
+        : null,
       reflection: r.reflection,
       reflectionFeedback: r.reflection_feedback,
     };
   });
 }
 
-/** Grades the sentence a student picked as the false one. Code knows which one was changed. */
-function submitPick(r: ExerciseRow, c: Course, k: Concept, spec: StatementSpec, answer: unknown) {
+/**
+ * Grades a tap: the sentence picked as the false one, or the part of a chart, two groups or a piece of code.
+ * Code knows which part was changed. A first miss gets a pointer; a second one ends the exercise with the
+ * answer shown, and the same idea then comes back once.
+ */
+function submitTap(r: ExerciseRow, c: Course, k: Concept, answer: unknown): Hit | Miss {
+  const x = shape(r, k);
+  if (x.kind !== "statement" && x.kind !== "spot") throw new Refused("This exercise isn't answered with a tap.");
+  const parts = x.kind === "statement" ? x.spec.shown.map((s) => s.id) : spotParts(x.spec.shown);
   const pick = (answer as { pick?: unknown } | null)?.pick;
-  const chosen = typeof pick === "string" ? spec.shown.find((x) => x.id === pick) : undefined;
-  if (!chosen) throw new Refused("Pick one of the sentences.");
-  const planted = JSON.parse(r.planted) as Statement;
-  const correct = chosen.id === planted.id;
+  if (typeof pick !== "string" || !parts.includes(pick)) throw new Refused(x.kind === "statement" ? "Pick one of the sentences." : "Tap one of the parts of the exercise.");
+  const plantedId = x.kind === "statement" ? (JSON.parse(r.planted) as Statement).id : x.planted.id;
+  const fix = x.kind === "spot" ? x.planted.fix : null;
+  const correct = pick === plantedId;
   const attempt = r.attempts + 1;
+  const over = !correct && attempt >= practice.missesBeforeShown;
   const d = db();
   d.prepare("INSERT INTO attempts (exercise_id, learner, at, graph, correct, step, misconception, planted_fixed) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)")
-    .run(r.id, r.learner, Date.now(), JSON.stringify({ pick: chosen.id }), correct ? 1 : 0, correct ? null : 0, correct ? 1 : 0);
-  d.prepare("UPDATE exercises SET attempts = ?, status = ?, solved_at = ? WHERE id = ?").run(attempt, correct ? "solved" : "open", correct ? Date.now() : null, r.id);
-  const source = sourceOf(c, k);
-  if (correct) {
-    return {
-      correct: true as const, attempt,
-      whatWasWrong: `Slide ${planted.slide} says: "${planted.right}"`,
-      concept: k.summary, source,
-      next: "Now the student says in one sentence why it was wrong. \"I don't know\" is accepted; gibberish is not.",
-      needsReflection: true,
-    };
+    .run(r.id, r.learner, Date.now(), JSON.stringify({ pick }), correct ? 1 : 0, correct ? null : 0, correct ? 1 : 0);
+  if (over) {
+    // Shown, not solved: no reason is asked for, and it counts as one the student couldn't yet do.
+    d.prepare("UPDATE exercises SET attempts = ?, status = 'shown', reflection = '', reflection_clear = 0 WHERE id = ?").run(attempt, r.id);
+  } else {
+    d.prepare("UPDATE exercises SET attempts = ?, status = ?, solved_at = ? WHERE id = ?").run(attempt, correct ? "solved" : "open", correct ? Date.now() : null, r.id);
   }
-  const from = (k.statements ?? []).find((x) => x.id === chosen.id)?.slide;
+  const source = sourceOf(c, k);
+  if (correct) return { correct: true, attempt, whatWasWrong: x.plantedStep, concept: k.summary, source, next: NEXT_IS_WHY, needsReflection: true, fix };
+  const from = x.kind === "statement" ? (k.statements ?? []).find((s) => s.id === pick)?.slide : undefined;
+  const hint = x.kind === "statement"
+    ? `That sentence is what the lecture says${from ? ` (slide ${from})` : ""}. One of the others was changed: read each one against ${k.source}.`
+    : `It is one of the marked ones. Check them against ${k.source}.`;
   return {
-    correct: false as const, attempt, unchanged: false, originalMistakeFixed: false, newMistakes: 0,
-    brokenStep: { number: 1, text: statementSteps[0] as string },
-    hint: `That sentence is what the lecture says${from ? ` (slide ${from})` : ""}. One of the others was changed: read each one against ${k.source}.`,
-    source,
+    correct: false, attempt, unchanged: false, originalMistakeFixed: false, newMistakes: 0,
+    brokenStep: { number: 1, text: x.steps[0] },
+    hint, source,
+    look: !over && x.kind === "spot" ? x.planted.near : [],
+    shown: over ? { id: plantedId, whatWasWrong: x.plantedStep, fix } : null,
   };
 }
 
 /** Grades a repaired flow diagram against the lecture's arrows. */
-function submitFlow(r: ExerciseRow, c: Course, k: Concept, spec: FlowSpec, answer: unknown) {
+function submitFlow(r: ExerciseRow, c: Course, k: Concept, spec: FlowSpec, answer: unknown): Hit | Miss {
   const parsed = GraphSchema.safeParse(answer);
   if (!parsed.success) throw new Refused("That isn't a valid diagram.");
   const planted = JSON.parse(r.planted) as FlowPlant;
@@ -350,11 +416,9 @@ function submitFlow(r: ExerciseRow, c: Course, k: Concept, spec: FlowSpec, answe
   if (verdict.correct) {
     const name = (id: string) => spec.graph.vertices.find((v) => v.id === id)?.label ?? id;
     return {
-      correct: true as const, attempt,
+      correct: true, attempt,
       whatWasWrong: `On slide ${planted.slide}, "${name(planted.was[0])}" leads to "${name(planted.was[1])}".`,
-      concept: k.summary, source,
-      next: "Now the student says in one sentence why it was wrong. \"I don't know\" is accepted; gibberish is not.",
-      needsReflection: true,
+      concept: k.summary, source, next: NEXT_IS_WHY, needsReflection: true, fix: null,
     };
   }
   const hint = verdict.unchanged
@@ -367,26 +431,27 @@ function submitFlow(r: ExerciseRow, c: Course, k: Concept, spec: FlowSpec, answe
           ? "The wrong arrow is gone. Now draw the arrow that belongs in its place."
           : `The wrong arrow is still there. Follow the steps in order on ${k.source} and check each arrow against it.`;
   return {
-    correct: false as const, attempt, unchanged: verdict.unchanged, originalMistakeFixed: verdict.plantedFixed, newMistakes: verdict.introduced,
+    correct: false, attempt, unchanged: verdict.unchanged, originalMistakeFixed: verdict.plantedFixed, newMistakes: verdict.introduced,
     brokenStep: { number: 1, text: flowSteps[0] as string },
-    hint, source,
+    hint, source, look: [], shown: null,
   };
 }
 
 /** Grades a submitted answer: a repaired diagram, or the sentence picked as false. The rule decides; the model only words the hint. */
 export function submitFix(via: Via, exerciseId: string, learnerCode: string, graph: unknown) {
-  return step(via, "submit_fix", { learner: learnerCode, exerciseId, input: { graph } }, async () => {
+  return step(via, "submit_fix", { learner: learnerCode, exerciseId, input: { graph } }, async (): Promise<Hit | Miss> => {
     const r = owned(exerciseId, learnerCode);
-    if (r.status === "solved") throw new Refused("This exercise is already solved.");
+    if (r.status !== "open") throw new Refused(r.status === "solved" ? "This exercise is already solved." : "This exercise is already over.");
     const c = course(r.course_id);
     const k = concept(c, r.concept_id);
     const spec = JSON.parse(r.spec) as AnySpec;
-    if (spec.template === "statement") return submitPick(r, c, k, spec, graph);
+    if (spec.template === "statement" || isSpot(spec.template)) return submitTap(r, c, k, graph);
     if (spec.template === "flow") return submitFlow(r, c, k, spec, graph);
     const parsed = GraphSchema.safeParse(graph);
     if (!parsed.success) throw new Refused("That isn't a valid diagram.");
-    const t = templates[spec.template];
-    const verdict = check(spec, parsed.data);
+    const drawn = spec as ExerciseSpec;
+    const t = templates[drawn.template];
+    const verdict = check(drawn, parsed.data);
     if (verdict.rejected) throw new Refused(verdict.rejected);
 
     const attempt = r.attempts + 1;
@@ -399,13 +464,14 @@ export function submitFix(via: Via, exerciseId: string, learnerCode: string, gra
     if (verdict.correct) {
       const planted = JSON.parse(r.planted) as Finding;
       return {
-        correct: true as const,
+        correct: true,
         attempt,
         whatWasWrong: `It was ${where(planted)}. ${t.steps[planted.step]}`,
         concept: k.summary,
         source: sourceOf(c, k),
-        next: "Now the student says in one sentence why it was wrong. \"I don't know\" is accepted; gibberish is not.",
+        next: NEXT_IS_WHY,
         needsReflection: true,
+        fix: null,
       };
     }
     const fallback = verdict.unchanged
@@ -416,7 +482,7 @@ export function submitFix(via: Via, exerciseId: string, learnerCode: string, gra
       plantedFixed: verdict.plantedFixed, introduced: verdict.introduced, secret: verdict.secret, fallback,
     });
     return {
-      correct: false as const,
+      correct: false,
       attempt,
       unchanged: verdict.unchanged,
       originalMistakeFixed: verdict.plantedFixed,
@@ -424,6 +490,8 @@ export function submitFix(via: Via, exerciseId: string, learnerCode: string, gra
       brokenStep: verdict.step === null ? null : { number: verdict.step + 1, text: verdict.stepText },
       hint,
       source: sourceOf(c, k),
+      look: [],
+      shown: null,
     };
   });
 }
@@ -596,7 +664,13 @@ export function classOverview(via: Via, courseId: string, lecturerLearnerCode?: 
     });
     const reflections = (db().prepare("SELECT concept_id, reflection FROM exercises WHERE course_id = ? AND reflection IS NOT NULL AND reflection != '' ORDER BY solved_at DESC LIMIT 12").all(c.id) as
       { concept_id: string; reflection: string }[]).map((x) => ({ conceptId: x.concept_id, text: x.reflection }));
-    return { courseId: c.id, title: c.title, learners: learners.size, exercises: rows.filter((r) => r.attempts > 0).length, concepts, reflections };
+    const fixedNotExplained = rows.filter((r) => r.status === "solved" && r.reflection_clear === 0);
+    return {
+      courseId: c.id, title: c.title, learners: learners.size, exercises: rows.filter((r) => r.attempts > 0).length,
+      /** Across the whole course: students who fixed at least one exercise and then couldn't say why it was wrong. */
+      fixedButCouldNotSayWhy: { learners: new Set(fixedNotExplained.map((r) => r.learner)).size, exercises: fixedNotExplained.length },
+      concepts, reflections,
+    };
   });
 }
 
@@ -639,7 +713,7 @@ export function studentOverview(via: Via, learnerCode: string) {
         solved: solved.length,
         firstTry: solved.filter((r) => r.attempts === 1).length,
         fixedButCouldNotSayWhy: solved.filter((r) => r.reflection_clear === 0).length,
-        open: rows.length - solved.length,
+        open: rows.filter((r) => r.status === "open").length,
       },
       days,
     };

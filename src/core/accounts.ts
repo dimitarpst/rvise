@@ -97,15 +97,19 @@ const publicCourse = (r: CourseRow) => {
   return { courseId: r.id, title: r.title, lecture: c.lecture, status: r.status, concepts: c.concepts.length };
 };
 
-/** A lecturer starts a course. It stays a draft, invisible to students, until it is published. */
-export function createCourse(via: Via, userId: string, title: string) {
-  return step(via, "create_course", { input: { title } }, () => {
-    lecturer(userId);
+/**
+ * A lecturer starts a course. It stays a draft, invisible to students, until it is published.
+ * With `personal`, anyone with an account starts one for their own material instead.
+ */
+export function createCourse(via: Via, userId: string, title: string, personal = false) {
+  return step(via, "create_course", { input: { title, personal } }, () => {
+    if (!personal) lecturer(userId);
+    else if (!userById(userId)) throw new Refused("That account doesn't exist.");
     const clean = title.trim().replace(/\s+/g, " ").slice(0, 80);
     if (clean.length < 3) throw new Refused("Give the course a title.");
     const slug = clean.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "course";
     const id = `${slug}-${randomBytes(3).toString("hex")}`;
-    const data: Course = { id, title: clean, lecture: "", concepts: [] };
+    const data: Course = { id, title: clean, lecture: "", concepts: [], ...(personal ? { personal: true } : {}) };
     db().prepare("INSERT INTO courses (id, title, data, owner, code, status) VALUES (?, ?, ?, ?, ?, 'draft')").run(id, clean, JSON.stringify(data), userId, newJoinCode());
     return ownedCourse(userId, id);
   });
@@ -115,6 +119,16 @@ function ownedCourse(userId: string, courseId: string) {
   const r = ownCourse(userId, courseId);
   const students = (db().prepare("SELECT COUNT(*) AS n FROM enrollments WHERE course_id = ?").get(courseId) as { n: number }).n;
   return { ...publicCourse(r), joinCode: r.code!, students, course: JSON.parse(r.data) as Course };
+}
+
+/** Takes a course away again, with its slides. For a course that couldn't be filled. */
+export function dropCourse(via: Via, userId: string, courseId: string) {
+  return step(via, "drop_course", { input: { courseId } }, () => {
+    ownCourse(userId, courseId);
+    const d = db();
+    for (const table of ["slides", "slides_search", "enrollments"]) d.prepare(`DELETE FROM ${table} WHERE course_id = ?`).run(courseId);
+    d.prepare("DELETE FROM courses WHERE id = ?").run(courseId);
+  });
 }
 
 export function coursesTaught(userId: string) {

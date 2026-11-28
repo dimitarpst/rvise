@@ -23,6 +23,18 @@ export function ClassReport({ view }: { view: View }) {
       : null;
   return (
     <div className="grid gap-6">
+      {view.fixedButCouldNotSayWhy.learners > 0 && (
+        <section className="rounded-3xl border bg-card p-5 sm:p-6">
+          <p className="flex flex-wrap items-baseline gap-x-3">
+            <b className="text-6xl font-bold tracking-tight text-mark tabular-nums sm:text-7xl">{view.fixedButCouldNotSayWhy.learners}</b>
+            <span className="text-xl font-semibold text-muted-foreground">of {count(view.learners, "student", "students")}</span>
+          </p>
+          <p className="mt-2 text-xl font-semibold">fixed it but couldn&rsquo;t say why</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            They found what was wrong, then gave a wrong reason or said they didn&rsquo;t know. {count(view.fixedButCouldNotSayWhy.exercises, "exercise", "exercises")} in all.
+          </p>
+        </section>
+      )}
       {lead && (
         <section className="rounded-3xl border border-mark bg-mark/10 p-5 sm:p-6">
           <p className="text-sm font-semibold text-mark">Open your next lecture with this</p>

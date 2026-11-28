@@ -36,7 +36,7 @@ describe("the MCP endpoint", () => {
     expect(status).toBe(200);
     const tools = json.result.tools as { name: string; _meta?: { ui?: { visibility?: string[]; resourceUri?: string } } }[];
     expect(tools.map((t) => t.name).sort()).toEqual([
-      "class_overview", "exercise_context", "get_progress", "join_course", "list_courses", "load_exercise", "next_exercise",
+      "class_overview", "exercise_context", "get_progress", "join_course", "list_courses", "load_exercise", "next_exercise", "practice_my_material",
       "search_lecture", "start_practice", "submit_fix", "submit_reflection",
     ]);
     const hidden = tools.filter((t) => t._meta?.ui?.visibility?.join() === "app").map((t) => t.name).sort();
