@@ -1,0 +1,184 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { Refused, step, type Via } from "./base";
+import type { Course } from "./course";
+import { db } from "./db";
+
+// People and courses. A student and a lecturer are both users; what a lecturer ever sees of students
+// is class totals. Every user has one learner code, which is also how an assistant knows who it is talking to.
+
+export type Role = "student" | "lecturer";
+export type User = { id: string; email: string | null; name: string; role: Role | null; learner: string; created_at: number };
+type CourseRow = { id: string; title: string; data: string; owner: string | null; code: string | null; status: "draft" | "published" };
+
+const LEARNER_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+export function newLearnerCode(): string {
+  const chars = [...randomBytes(12)].map((b) => LEARNER_ALPHABET[b % LEARNER_ALPHABET.length]);
+  return `${chars.slice(0, 4).join("")}-${chars.slice(4, 8).join("")}-${chars.slice(8).join("")}`;
+}
+
+// No 0/O, 1/I/L: the code is read off a projector and typed by hand.
+const JOIN_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+export const JOIN_CODE_LENGTH = 6;
+function newJoinCode(): string {
+  for (;;) {
+    const code = [...randomBytes(JOIN_CODE_LENGTH)].map((b) => JOIN_ALPHABET[b % JOIN_ALPHABET.length]).join("");
+    if (!db().prepare("SELECT 1 FROM courses WHERE code = ?").get(code)) return code;
+  }
+}
+
+/** Tidies what a student typed: case, spaces and dashes don't matter. */
+export const normalJoinCode = (typed: string) => typed.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+// ───────────────────────── users ─────────────────────────
+
+export const userById = (id: string) => db().prepare("SELECT * FROM users WHERE id = ?").get(id) as User | undefined;
+export const userByLearner = (code: string) => db().prepare("SELECT * FROM users WHERE learner = ?").get(code) as User | undefined;
+
+function createUser(email: string | null, name: string, role: Role | null, adopt?: string): User {
+  const d = db();
+  // Someone who practised before signing in keeps that progress, if nobody else owns the code.
+  const kept = adopt && d.prepare("SELECT 1 FROM learners WHERE code = ?").get(adopt) && !userByLearner(adopt) ? adopt : null;
+  const learner = kept ?? newLearnerCode();
+  if (!kept) d.prepare("INSERT INTO learners (code, created_at) VALUES (?, ?)").run(learner, Date.now());
+  const id = randomUUID();
+  d.prepare("INSERT INTO users (id, email, name, role, learner, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, email, name, role, learner, Date.now());
+  return userById(id)!;
+}
+
+/** Finds the user for a verified email address, or makes one on first sign-in. */
+export function signIn(via: Via, who: { email: string; name?: string | null; adoptLearner?: string }) {
+  return step(via, "sign_in", {}, () => {
+    const email = who.email.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw new Refused("That isn't an email address.");
+    const found = db().prepare("SELECT * FROM users WHERE email = ?").get(email) as User | undefined;
+    return found ?? createUser(email, who.name?.trim() || email.split("@")[0], null, who.adoptLearner);
+  });
+}
+
+/** A throwaway account with no email, so the tool can be tried without signing up. */
+export function guest(via: Via, role: Role, adoptLearner?: string) {
+  return step(via, "guest", { input: { role } }, () => {
+    const n = [...randomBytes(2)].map((b) => b % 10).join("") + (randomBytes(1)[0] % 90 + 10);
+    return createUser(null, `Guest ${role} ${n}`, role, role === "student" ? adoptLearner : undefined);
+  });
+}
+
+export function setRole(via: Via, userId: string, role: Role) {
+  return step(via, "set_role", { input: { role } }, () => {
+    if (role !== "student" && role !== "lecturer") throw new Refused("Choose student or lecturer.");
+    if (!userById(userId)) throw new Refused("That account doesn't exist.");
+    db().prepare("UPDATE users SET role = ? WHERE id = ?").run(role, userId);
+    return userById(userId)!;
+  });
+}
+
+// ───────────────────────── courses ─────────────────────────
+
+const courseRow = (id: string) => db().prepare("SELECT * FROM courses WHERE id = ?").get(id) as CourseRow | undefined;
+
+function lecturer(userId: string): User {
+  const u = userById(userId);
+  if (!u) throw new Refused("Sign in first.");
+  if (u.role !== "lecturer") throw new Refused("Only a lecturer can do that.");
+  return u;
+}
+
+/** The course, if this lecturer owns it. */
+function ownCourse(userId: string, courseId: string): CourseRow {
+  const row = courseRow(courseId);
+  if (!row || row.owner !== userId) throw new Refused("That isn't one of your courses.");
+  return row;
+}
+
+export const owns = (userId: string | undefined, courseId: string) => !!userId && courseRow(courseId)?.owner === userId;
+
+const publicCourse = (r: CourseRow) => {
+  const c = JSON.parse(r.data) as Course;
+  return { courseId: r.id, title: r.title, lecture: c.lecture, status: r.status, concepts: c.concepts.length };
+};
+
+/** A lecturer starts a course. It stays a draft, invisible to students, until it is published. */
+export function createCourse(via: Via, userId: string, title: string) {
+  return step(via, "create_course", { input: { title } }, () => {
+    lecturer(userId);
+    const clean = title.trim().replace(/\s+/g, " ").slice(0, 80);
+    if (clean.length < 3) throw new Refused("Give the course a title.");
+    const slug = clean.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "course";
+    const id = `${slug}-${randomBytes(3).toString("hex")}`;
+    const data: Course = { id, title: clean, lecture: "", concepts: [] };
+    db().prepare("INSERT INTO courses (id, title, data, owner, code, status) VALUES (?, ?, ?, ?, ?, 'draft')").run(id, clean, JSON.stringify(data), userId, newJoinCode());
+    return ownedCourse(userId, id);
+  });
+}
+
+function ownedCourse(userId: string, courseId: string) {
+  const r = ownCourse(userId, courseId);
+  const students = (db().prepare("SELECT COUNT(*) AS n FROM enrollments WHERE course_id = ?").get(courseId) as { n: number }).n;
+  return { ...publicCourse(r), joinCode: r.code!, students, course: JSON.parse(r.data) as Course };
+}
+
+export function coursesTaught(userId: string) {
+  const rows = db().prepare("SELECT id FROM courses WHERE owner = ? ORDER BY rowid DESC").all(userId) as { id: string }[];
+  return rows.map((r) => ownedCourse(userId, r.id));
+}
+
+export const courseForOwner = (userId: string, courseId: string) => ownedCourse(userId, courseId);
+
+/** Replaces the course's concepts and lecture name. Only the owner can. */
+export function saveCourse(via: Via, userId: string, courseId: string, change: Partial<Pick<Course, "title" | "lecture" | "concepts">>) {
+  return step(via, "save_course", { input: { courseId } }, () => {
+    const r = ownCourse(userId, courseId);
+    const next = { ...(JSON.parse(r.data) as Course), ...change };
+    db().prepare("UPDATE courses SET title = ?, data = ? WHERE id = ?").run(next.title, JSON.stringify(next), courseId);
+    return ownedCourse(userId, courseId);
+  });
+}
+
+export function publishCourse(via: Via, userId: string, courseId: string, published = true) {
+  return step(via, "publish_course", { input: { courseId, published } }, () => {
+    const r = ownCourse(userId, courseId);
+    if (published && !(JSON.parse(r.data) as Course).concepts.length) throw new Refused("A course needs at least one concept before students can join.");
+    db().prepare("UPDATE courses SET status = ? WHERE id = ?").run(published ? "published" : "draft", courseId);
+    return ownedCourse(userId, courseId);
+  });
+}
+
+/** A new join code, for when the old one got around. Students already in the course stay in. */
+export function newCodeForCourse(via: Via, userId: string, courseId: string) {
+  return step(via, "new_join_code", { input: { courseId } }, () => {
+    ownCourse(userId, courseId);
+    db().prepare("UPDATE courses SET code = ? WHERE id = ?").run(newJoinCode(), courseId);
+    return ownedCourse(userId, courseId);
+  });
+}
+
+// ───────────────────────── joining ─────────────────────────
+
+/** A student joins a course with the code the lecturer showed. */
+export function joinCourse(via: Via, learnerCode: string, typed: string) {
+  return step(via, "join_course", { learner: learnerCode, input: { code: typed } }, () => {
+    if (!db().prepare("SELECT 1 FROM learners WHERE code = ?").get(learnerCode)) throw new Refused("That learner code isn't known. Call start_practice to get one.");
+    const code = normalJoinCode(typed);
+    const r = code.length === JOIN_CODE_LENGTH ? (db().prepare("SELECT * FROM courses WHERE code = ?").get(code) as CourseRow | undefined) : undefined;
+    // The same answer for a wrong code and a draft, so codes can't be probed.
+    if (!r || r.status !== "published") throw new Refused(`No course has that code. It is ${JOIN_CODE_LENGTH} letters and digits; ask your lecturer to show it again.`);
+    const before = db().prepare("SELECT 1 FROM enrollments WHERE learner = ? AND course_id = ?").get(learnerCode, r.id);
+    if (!before) db().prepare("INSERT INTO enrollments (learner, course_id, joined_at) VALUES (?, ?, ?)").run(learnerCode, r.id, Date.now());
+    return { ...publicCourse(r), alreadyJoined: !!before };
+  });
+}
+
+export const enrolledCourseIds = (learnerCode: string) =>
+  (db().prepare("SELECT course_id FROM enrollments WHERE learner = ? ORDER BY joined_at").all(learnerCode) as { course_id: string }[]).map((r) => r.course_id);
+
+/**
+ * Whether this learner may practise the course. The demo course has no owner and is open to everyone;
+ * any other course needs its join code first. Its lecturer may always try it.
+ */
+export function allowed(learnerCode: string, courseId: string): boolean {
+  const r = courseRow(courseId);
+  if (!r) return false;
+  if (!r.owner) return true;
+  if (userByLearner(learnerCode)?.id === r.owner) return true;
+  return r.status === "published" && enrolledCourseIds(learnerCode).includes(courseId);
+}

@@ -10,6 +10,28 @@ CREATE TABLE IF NOT EXISTS courses (
   title TEXT NOT NULL,
   data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT UNIQUE,
+  name TEXT NOT NULL,
+  role TEXT,
+  learner TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS enrollments (
+  learner TEXT NOT NULL,
+  course_id TEXT NOT NULL,
+  joined_at INTEGER NOT NULL,
+  PRIMARY KEY (learner, course_id)
+);
+CREATE TABLE IF NOT EXISTS slides (
+  course_id TEXT NOT NULL,
+  file TEXT NOT NULL,
+  page INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  PRIMARY KEY (course_id, file, page)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS slides_search USING fts5 (text, course_id UNINDEXED, file UNINDEXED, page UNINDEXED, tokenize = 'porter unicode61');
 CREATE TABLE IF NOT EXISTS learners (
   code TEXT PRIMARY KEY,
   created_at INTEGER NOT NULL
@@ -60,7 +82,7 @@ CREATE TABLE IF NOT EXISTS steps (
 const holder = globalThis as { __db?: DatabaseSync; __schema?: number };
 
 // Raise this whenever the schema below changes, so a connection kept across a reload is brought up to date.
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 export function db(): DatabaseSync {
   if (holder.__db && holder.__schema === SCHEMA_VERSION) return holder.__db;
@@ -71,13 +93,15 @@ export function db(): DatabaseSync {
   d.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 4000;");
   d.exec(SCHEMA);
   // Columns added after the first release. SQLite has no "add column if not exists".
-  for (const column of ["reflection_clear INTEGER"]) {
+  // owner: the lecturer's user id (none for the open demo course). code: what students type to join.
+  for (const [table, column] of [["exercises", "reflection_clear INTEGER"], ["courses", "owner TEXT"], ["courses", "code TEXT"], ["courses", "status TEXT NOT NULL DEFAULT 'published'"]]) {
     try {
-      d.exec(`ALTER TABLE exercises ADD COLUMN ${column}`);
+      d.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`);
     } catch {
       // Already there.
     }
   }
+  d.exec("CREATE UNIQUE INDEX IF NOT EXISTS courses_code ON courses (code)");
   d.prepare("INSERT INTO courses (id, title, data) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, data = excluded.data")
     .run(demoCourse.id, demoCourse.title, JSON.stringify(demoCourse));
   holder.__db = d;

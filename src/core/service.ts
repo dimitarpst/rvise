@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { practice } from "@/config/app";
+import { allowed, enrolledCourseIds, newLearnerCode, userByLearner } from "./accounts";
+import { Refused, step, type Via } from "./base";
 import { coach } from "./coach";
 import type { Concept, Course } from "./course";
 import { db } from "./db";
@@ -7,10 +9,7 @@ import { check, generate, type ExerciseSpec } from "./exercise";
 import { GraphSchema, type Graph } from "./graph";
 import { templates, type Finding, type Level } from "./templates";
 
-/** Thrown for things the caller did wrong. The message is safe to show. */
-export class Refused extends Error {}
-
-export type Via = "mcp" | "panel" | "web";
+export { Refused, type Via };
 
 type ExerciseRow = {
   id: string; learner: string; course_id: string; concept_id: string; spec: string; planted: string; status: "open" | "solved";
@@ -19,33 +18,6 @@ type ExerciseRow = {
   reflection_clear: number | null;
   created_at: number; solved_at: number | null;
 };
-
-// ───────────────────────── step log ─────────────────────────
-
-const SECRET_KEYS = new Set(["planted", "secret"]);
-const forLog = (value: unknown) =>
-  value === undefined ? null : JSON.stringify(value, (k, v) => (SECRET_KEYS.has(k) ? undefined : v)).slice(0, 4000);
-
-/** Runs one action and writes it to the step log, whether it worked or not. */
-async function step<T>(via: Via, action: string, ctx: { learner?: string; exerciseId?: string; input?: unknown }, run: () => T | Promise<T>): Promise<T> {
-  const started = Date.now();
-  const write = (ok: boolean, output: unknown) => {
-    try {
-      db().prepare("INSERT INTO steps (at, via, action, learner, exercise_id, input, output, ok, ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(started, via, action, ctx.learner ?? null, ctx.exerciseId ?? null, forLog(ctx.input), forLog(output), ok ? 1 : 0, Date.now() - started);
-    } catch (e) {
-      console.error("step log failed", e);
-    }
-  };
-  try {
-    const out = await run();
-    write(true, out);
-    return out;
-  } catch (e) {
-    write(false, { error: e instanceof Error ? e.message : String(e) });
-    throw e;
-  }
-}
 
 // ───────────────────────── courses and learners ─────────────────────────
 
@@ -66,33 +38,37 @@ function learner(code: string) {
   if (!row) throw new Refused("That learner code isn't known. Call start_practice to get one.");
 }
 
-const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
-function newCode(): string {
-  const bytes = randomBytes(12);
-  const chars = [...bytes].map((b) => ALPHABET[b % ALPHABET.length]);
-  return `${chars.slice(0, 4).join("")}-${chars.slice(4, 8).join("")}-${chars.slice(8).join("")}`;
+/** The course, if this learner may practise it: the open demo course, or one they joined with its code. */
+function courseFor(learnerCode: string, courseId: string): Course {
+  const c = course(courseId);
+  if (!allowed(learnerCode, c.id)) throw new Refused("You haven't joined that course. Use join_course with the code from your lecturer.");
+  return c;
 }
 
-export function listCourses(via: Via) {
-  return step(via, "list_courses", {}, () => {
-    const rows = db().prepare("SELECT data FROM courses ORDER BY title").all() as { data: string }[];
-    return rows.map((r) => JSON.parse(r.data) as Course).map((c) => ({
-      courseId: c.id, title: c.title, lecture: c.lecture,
-      concepts: c.concepts.map((x) => ({ conceptId: x.id, title: x.title, source: x.source })),
-    }));
+/** The courses a learner can practise: the open demo course, the ones they joined, and (for a lecturer) their own. */
+export function listCourses(via: Via, learnerCode?: string) {
+  return step(via, "list_courses", { learner: learnerCode }, () => {
+    const mine = learnerCode ? enrolledCourseIds(learnerCode) : [];
+    const owner = learnerCode ? userByLearner(learnerCode)?.id : undefined;
+    const rows = db().prepare("SELECT id, data, owner, status FROM courses ORDER BY owner IS NOT NULL, title").all() as { id: string; data: string; owner: string | null; status: string }[];
+    return rows.filter((r) => !r.owner || (owner && r.owner === owner) || (r.status === "published" && mine.includes(r.id)))
+      .map((r) => ({ c: JSON.parse(r.data) as Course, open: !r.owner })).map(({ c, open }) => ({
+        courseId: c.id, title: c.title, lecture: c.lecture, openToEveryone: open,
+        concepts: c.concepts.map((x) => ({ conceptId: x.id, title: x.title, source: x.source })),
+      }));
   });
 }
 
-/** Starts or resumes practice. A learner is only ever a random code: no name, no account. */
+/** Starts or resumes practice. Without a code it makes a new learner with no account, who can only use the open course. */
 export function startPractice(via: Via, courseId: string, learnerCode?: string) {
   return step(via, "start_practice", { learner: learnerCode, input: { courseId } }, () => {
-    const c = course(courseId);
     let code = learnerCode?.trim().toLowerCase();
     if (code) learner(code);
     else {
-      code = newCode();
+      code = newLearnerCode();
       db().prepare("INSERT INTO learners (code, created_at) VALUES (?, ?)").run(code, Date.now());
     }
+    const c = courseFor(code, courseId);
     return { learnerCode: code, course: { courseId: c.id, title: c.title }, progress: progressOf(code, c) };
   });
 }
@@ -132,7 +108,7 @@ function progressOf(code: string, c: Course) {
 export function getProgress(via: Via, learnerCode: string, courseId: string) {
   return step(via, "get_progress", { learner: learnerCode, input: { courseId } }, () => {
     learner(learnerCode);
-    return progressOf(learnerCode, course(courseId));
+    return progressOf(learnerCode, courseFor(learnerCode, courseId));
   });
 }
 
@@ -212,7 +188,7 @@ function choose(code: string, c: Course, wanted?: string): { conceptId: string; 
 export function nextExercise(via: Via, learnerCode: string, courseId: string, conceptId?: string) {
   return step(via, "next_exercise", { learner: learnerCode, input: { courseId, conceptId } }, () => {
     learner(learnerCode);
-    const c = course(courseId);
+    const c = courseFor(learnerCode, courseId);
     const last = exercisesOf(learnerCode, c.id).at(-1);
     if (last && (last.status === "open" || !last.reflection)) {
       return { ...view(last), resumed: true, why: last.status === "open" ? "This exercise is still open." : "Write the reflection for this exercise first." };
@@ -408,10 +384,15 @@ export function exerciseContext(via: Via, exerciseId: string, learnerCode: strin
 
 // ───────────────────────── the lecturer's view ─────────────────────────
 
-/** Class totals for a course. Counts only: no learner codes, no single attempts. */
-export function classOverview(via: Via, courseId: string) {
+/**
+ * Class totals for a course. Counts only: no learner codes, no single attempts.
+ * The open demo course shows them to anyone; any other course only to its lecturer.
+ */
+export function classOverview(via: Via, courseId: string, lecturerLearnerCode?: string) {
   return step(via, "class_overview", { input: { courseId } }, () => {
     const c = course(courseId);
+    const owner = (db().prepare("SELECT owner FROM courses WHERE id = ?").get(c.id) as { owner: string | null }).owner;
+    if (owner && (!lecturerLearnerCode || userByLearner(lecturerLearnerCode)?.id !== owner)) throw new Refused("Only the lecturer of that course can see its class view.");
     const rows = db().prepare("SELECT * FROM exercises WHERE course_id = ?").all(c.id) as ExerciseRow[];
     const learners = new Set(rows.map((r) => r.learner));
     const concepts = c.concepts.map((k) => {

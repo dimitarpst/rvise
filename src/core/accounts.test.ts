@@ -1,0 +1,142 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  coursesTaught, createCourse, guest, joinCourse, JOIN_CODE_LENGTH, newCodeForCourse, publishCourse, saveCourse, setRole, signIn, userByLearner,
+} from "./accounts";
+import { demoCourse } from "./course";
+import { resetDb } from "./db";
+import { classOverview, getProgress, listCourses, nextExercise, startPractice } from "./service";
+
+process.env.DATABASE_FILE = ":memory:";
+process.env.COACH = "off";
+
+beforeEach(() => resetDb());
+
+const concepts = demoCourse.concepts.slice(0, 2);
+/** A lecturer with one published course. */
+async function teaching() {
+  const lecturer = await guest("web", "lecturer");
+  const made = await createCourse("web", lecturer.id, "Algorithms and Data Structures");
+  await saveCourse("web", lecturer.id, made.courseId, { lecture: "Week 1", concepts });
+  const course = await publishCourse("web", lecturer.id, made.courseId);
+  return { lecturer, course };
+}
+
+describe("accounts", () => {
+  it("makes one account per email and keeps it on the next sign-in", async () => {
+    const first = await signIn("web", { email: "Ada@Example.org", name: "Ada" });
+    const again = await signIn("web", { email: " ada@example.org " });
+    expect(again.id).toBe(first.id);
+    expect(first).toMatchObject({ email: "ada@example.org", name: "Ada", role: null });
+    await expect(signIn("web", { email: "not an email" })).rejects.toThrow(/email/);
+  });
+
+  it("keeps a role once chosen and tells a student from a lecturer", async () => {
+    const user = await signIn("web", { email: "ada@example.org" });
+    expect((await setRole("web", user.id, "lecturer")).role).toBe("lecturer");
+    await expect(setRole("web", user.id, "admin" as never)).rejects.toThrow();
+    const student = await guest("web", "student");
+    await expect(createCourse("web", student.id, "My own course")).rejects.toThrow(/lecturer/);
+  });
+
+  it("keeps the progress of someone who practised before signing in", async () => {
+    const { learnerCode } = await startPractice("web", demoCourse.id);
+    const user = await signIn("web", { email: "ada@example.org", adoptLearner: learnerCode });
+    expect(user.learner).toBe(learnerCode);
+    // A code that already belongs to an account is never handed to a second one.
+    const other = await signIn("web", { email: "bob@example.org", adoptLearner: learnerCode });
+    expect(other.learner).not.toBe(learnerCode);
+    expect(userByLearner(learnerCode)?.id).toBe(user.id);
+  });
+});
+
+describe("course access codes", () => {
+  it("gives every course a six-character code with no look-alike characters", async () => {
+    const lecturer = await guest("web", "lecturer");
+    const codes = new Set<string>();
+    for (let i = 0; i < 40; i++) codes.add((await createCourse("web", lecturer.id, `Course ${i}`)).joinCode);
+    expect(codes.size).toBe(40);
+    for (const code of codes) expect(code).toMatch(new RegExp(`^[A-HJ-NP-Z2-9]{${JOIN_CODE_LENGTH}}$`));
+  });
+
+  it("lets a student in with the code, however they type it, and only once", async () => {
+    const { lecturer, course } = await teaching();
+    const student = await guest("web", "student");
+    await expect(nextExercise("web", student.learner, course.courseId)).rejects.toThrow(/join/i);
+
+    const typed = ` ${course.joinCode.slice(0, 3).toLowerCase()}-${course.joinCode.slice(3).toLowerCase()} `;
+    expect(await joinCourse("web", student.learner, typed)).toMatchObject({ courseId: course.courseId, alreadyJoined: false });
+    expect((await joinCourse("web", student.learner, course.joinCode)).alreadyJoined).toBe(true);
+    expect(coursesTaught(lecturer.id)[0].students).toBe(1);
+
+    const ex = await nextExercise("web", student.learner, course.courseId);
+    expect(concepts.map((c) => c.id)).toContain(ex.concept.conceptId);
+    expect((await listCourses("web", student.learner)).map((c) => c.courseId)).toEqual([demoCourse.id, course.courseId]);
+  });
+
+  it("refuses a wrong code and a draft course with the same message", async () => {
+    const lecturer = await guest("web", "lecturer");
+    const draft = await createCourse("web", lecturer.id, "Not ready yet");
+    const student = await guest("web", "student");
+    const wrong = await joinCourse("web", student.learner, "ZZZZZZ").catch((e: Error) => e.message);
+    const early = await joinCourse("web", student.learner, draft.joinCode).catch((e: Error) => e.message);
+    expect(wrong).toMatch(/No course has that code/);
+    expect(early).toBe(wrong);
+    await expect(joinCourse("web", "nope-nope-nope", draft.joinCode)).rejects.toThrow(/learner code/);
+    await expect(publishCourse("web", lecturer.id, draft.courseId)).rejects.toThrow(/at least one concept/);
+  });
+
+  it("keeps students in when the lecturer makes a new code, and shuts the old one", async () => {
+    const { lecturer, course } = await teaching();
+    const early = await guest("web", "student");
+    await joinCourse("web", early.learner, course.joinCode);
+    const fresh = await newCodeForCourse("web", lecturer.id, course.courseId);
+    expect(fresh.joinCode).not.toBe(course.joinCode);
+    const late = await guest("web", "student");
+    await expect(joinCourse("web", late.learner, course.joinCode)).rejects.toThrow(/No course/);
+    await joinCourse("web", late.learner, fresh.joinCode);
+    await expect(getProgress("web", early.learner, course.courseId)).resolves.toBeTruthy();
+  });
+
+  it("hides a course from everyone who hasn't joined it", async () => {
+    const { lecturer, course } = await teaching();
+    const outsider = await guest("web", "student");
+    expect((await listCourses("web")).map((c) => c.courseId)).toEqual([demoCourse.id]);
+    expect((await listCourses("web", outsider.learner)).map((c) => c.courseId)).toEqual([demoCourse.id]);
+    expect((await listCourses("web", lecturer.learner)).map((c) => c.courseId)).toContain(course.courseId);
+    await expect(startPractice("web", course.courseId, outsider.learner)).rejects.toThrow(/join/i);
+    await expect(startPractice("web", course.courseId)).rejects.toThrow(/join/i);
+    // The lecturer can try their own course without joining it.
+    await expect(nextExercise("web", lecturer.learner, course.courseId)).resolves.toBeTruthy();
+  });
+
+  it("stops students practising while a course is unpublished again", async () => {
+    const { lecturer, course } = await teaching();
+    const student = await guest("web", "student");
+    await joinCourse("web", student.learner, course.joinCode);
+    await publishCourse("web", lecturer.id, course.courseId, false);
+    await expect(nextExercise("web", student.learner, course.courseId)).rejects.toThrow(/join/i);
+  });
+});
+
+describe("who sees the class", () => {
+  it("shows a course's class view to its lecturer only, and the demo course to anyone", async () => {
+    const { lecturer, course } = await teaching();
+    const student = await guest("web", "student");
+    const other = await guest("web", "lecturer");
+    await joinCourse("web", student.learner, course.joinCode);
+    await expect(classOverview("web", course.courseId)).rejects.toThrow(/Only the lecturer/);
+    await expect(classOverview("web", course.courseId, student.learner)).rejects.toThrow(/Only the lecturer/);
+    await expect(classOverview("web", course.courseId, other.learner)).rejects.toThrow(/Only the lecturer/);
+    const view = await classOverview("web", course.courseId, lecturer.learner);
+    expect(view.title).toBe("Algorithms and Data Structures");
+    await expect(classOverview("web", demoCourse.id)).resolves.toBeTruthy();
+  });
+
+  it("lets only the owner change a course", async () => {
+    const { course } = await teaching();
+    const other = await guest("web", "lecturer");
+    await expect(saveCourse("web", other.id, course.courseId, { title: "Mine now" })).rejects.toThrow(/your courses/);
+    await expect(publishCourse("web", other.id, course.courseId, false)).rejects.toThrow(/your courses/);
+    await expect(newCodeForCourse("web", other.id, course.courseId)).rejects.toThrow(/your courses/);
+  });
+});
