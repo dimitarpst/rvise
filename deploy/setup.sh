@@ -35,6 +35,8 @@ id app >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nolog
 mkdir -p "$APP_DIR" /var/lib/app
 chown -R app:app "$APP_DIR" /var/lib/app
 touch /etc/app.env && chmod 600 /etc/app.env
+# Sign-in needs a secret of its own. Made once, never shown.
+grep -q '^AUTH_SECRET=' /etc/app.env || { echo "AUTH_SECRET=$(openssl rand -base64 32)"; echo "AUTH_URL=https://$SITE_HOST"; } >> /etc/app.env
 
 cat > /etc/caddy/Caddyfile <<CADDY
 $SITE_HOST {

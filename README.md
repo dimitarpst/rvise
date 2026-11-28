@@ -41,12 +41,14 @@ is never a blank chat.
 
 **Students**
 
-- Join a course and practise. Anonymous by default.
-- Can create their own course from their own material if the lecturer hasn't set one up.
+- Sign in, join a course with the six-character code from the lecturer, and practise.
+- Have their own dashboard: progress per concept, the slips seen so far, what comes next.
+- Are anonymous to the lecturer: the lecturer sees class totals, never a name.
 
 **Lecturers**
 
-- Upload the lecture material once.
+- Upload the lecture slides as PDF. The concepts and the exercises are read from them.
+- Review what was read, remove what they don't agree with, publish, and show the course code.
 - See which concepts the class gets wrong, as class totals.
 - Use that to open the next lecture, fix a slide or brief the tutors.
 
@@ -80,9 +82,11 @@ Out for now:
 
 ## Try it
 
-- **In the browser:** open https://sic.govrse.app/practice and fix the diagram.
-- **In Claude:** Settings, Connectors, Add custom connector, address `https://sic.govrse.app/mcp`, no sign-in. Then ask for a graph theory exercise. The exercise opens as a panel in the chat.
-- **As the lecturer:** https://sic.govrse.app/class shows where the class goes wrong, and https://sic.govrse.app/log shows every step the system took.
+- **In the browser, no account:** open https://sic.govrse.app/practice and fix the diagram.
+- **As a student:** https://sic.govrse.app/signin, "Try as a student". The dashboard shows your progress, and a box for a course code.
+- **As a lecturer:** https://sic.govrse.app/signin, "Try as a lecturer". Create a course, upload a lecture PDF, review the concepts, publish, and give the code to a student.
+- **In Claude:** Settings, Connectors, Add custom connector, address `https://sic.govrse.app/mcp`, no sign-in. Then ask for a graph theory exercise. The exercise opens as a panel in the chat. A signed-in student starts with the sentence on their dashboard, so the progress is the same in both places.
+- **The open demo course:** https://sic.govrse.app/class shows where the class goes wrong, and https://sic.govrse.app/log shows every step the system took.
 
 ### Demo: two learner paths
 
@@ -115,24 +119,29 @@ Out for now:
 
 | Tool | Does |
 |---|---|
-| `list_courses` | Courses and their concepts |
-| `start_practice` | Makes or resumes an anonymous learner |
+| `list_courses` | The courses a learner can practise, and their concepts |
+| `join_course` | Joins a lecturer's course with its six-character code |
+| `search_lecture` | The slides of the uploaded lecture that match a question, with slide numbers |
+| `start_practice` | Makes or resumes a learner |
 | `next_exercise` | Opens the next exercise as a panel; picks it from the learner's progress |
-| `load_exercise` | The diagram. Panel only: the assistant can't see it |
-| `submit_fix` | Checks a repaired diagram. Panel only: the assistant can't submit for the student |
+| `load_exercise` | The exercise itself. Panel only: the assistant can't see it |
+| `submit_fix` | Checks the answer. Panel only: the assistant can't submit for the student |
 | `submit_reflection` | Stores the one-sentence reflection and labels it: clear reason or not. Returns feedback and progress |
-| `exercise_context` | What the assistant needs to answer the student itself: the concept, the lecture, the attempts so far. Not where the mistake is |
+| `exercise_context` | What the assistant needs to answer the student itself: the concept, the text of the lecture slides, the attempts so far. Not where the mistake is |
 | `get_progress` | Mastery per concept and the slips seen so far |
-| `class_overview` | Class totals for the lecturer |
+| `class_overview` | Class totals for the lecturer. For a lecturer's own course, only that lecturer gets them |
 
 ### Guardrails in code
 
-- The assistant can't see the diagram or submit a fix: those two tools are visible to the panel only.
+- The assistant can't see the exercise or submit an answer: those two tools are visible to the panel only.
+- What the model reads from a lecture is checked by code before the lecturer sees it: a sentence that can't be found on its slide is dropped, and so is a "changed" sentence that isn't changed (`conceptsFrom` in `src/core/lecture.ts`). Nothing reaches a student until the lecturer publishes.
+- In a "find the false sentence" exercise the slide text is the answer, so the assistant doesn't get it until the exercise is solved.
+- A course is closed to everyone who hasn't joined with its code. A wrong code and an unpublished course give the same answer.
 - A submission that changes a locked part, or the vertex set, is refused before it is graded.
 - The next exercise is held back until the reflection is written. The reflection is never refused, but one with no clear reason is recorded: the same idea comes back once more, and the lecturer sees how many students fixed it without being able to say why.
 - A hint that names a vertex it shouldn't is thrown away and replaced by a fixed one (`leaks` in `src/core/coach.ts`).
 - If the model is slow, down or returns nothing, the fixed hint is used. Checking never needs the model.
-- The class view returns counts only, never a learner code.
+- The class view returns counts only, never a learner code, and a lecturer's course shows it to that lecturer only.
 - Every call is written to the step log, failures included.
 
 ## What is functional, mocked or simulated
@@ -143,10 +152,17 @@ Out for now:
 | Planting, checking, misconception detection, progress, adaptive next exercise | Functional |
 | MCP server and the panel inside the chat | Functional |
 | Hints, reflection feedback and explanations through Amazon Bedrock | Functional, with a fixed-text fallback |
+| Accounts with a student or lecturer role, guest accounts to try it | Functional |
+| Google sign-in | Built, switched on by setting `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` |
+| Courses with a six-character join code; student and lecturer dashboards | Functional |
+| Lecture upload (PDF, several per course), concepts read from it, lecturer review | Functional. PDFs with text only; scanned slides aren't read |
+| A second exercise type for any lecture: find the false sentence | Functional |
+| Answers grounded in the slide text, with slide numbers; lecture search | Functional |
 | Lecturer class view and step log | Functional |
-| The demo course | Preloaded: its concepts were written by hand from the lecture |
-| Lecturer upload of new material, and generating a course from it | Not built |
-| Lecturer sign-in | Not built: the class view is open |
+| The demo course | Preloaded: its five concepts were written by hand; its slides were loaded with `scripts/add-lecture.mts` |
+| Diagram exercises for a new lecture | Only where a concept matches one of the five graph theory types. Other concepts get the sentence exercise |
+| Connecting an assistant to an account | By a personal code the student says once. No OAuth on the connector yet |
+| Editing a concept or sentence as a lecturer | Remove only, no editing yet |
 
 ## Run it
 
@@ -167,7 +183,15 @@ AWS_DEFAULT_REGION=eu-central-1
 BEDROCK_MODEL=eu.anthropic.claude-haiku-5-5
 ```
 
-`npm test` runs the tests: every exercise type at every level over 40 seeds (exactly one mistake, a one-edit fix, the same exercise for the same seed), both learner paths through the whole loop, refusals, the step log and the hint filter.
+Sign-in needs `AUTH_SECRET` (any long random string). Google sign-in appears when `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` are set; the redirect address to register with Google is `<site>/api/auth/callback/google`.
+
+`npm test` runs the tests:
+
+- every diagram type at every level over 40 seeds (exactly one mistake, a one-edit fix, the same exercise for the same seed), and the sentence exercise over 60 seeds per level;
+- both learner paths through the whole loop, refusals, the step log and the hint filter;
+- accounts, join codes, and who may see or change what;
+- what is kept and dropped from a model's reading of a lecture, lecture search, and the sealed slide text;
+- the MCP endpoint itself: the tool list, the panel-only tools, the origin check, and a student joining a course from the chat.
 
 The name, tagline and MCP server name live in `src/config/app.ts`.
 
@@ -179,7 +203,7 @@ One small Ubuntu server. `deploy/setup.sh` installs Node, Caddy (HTTPS) and the 
 
 - Next.js 16 (server components, server actions) and shadcn/ui for the website.
 - The official MCP TypeScript SDK and MCP Apps for the server and the chat panel.
-- SQLite through Node's built-in driver. Amazon Bedrock for the model.
+- Auth.js for sign-in, unpdf to read lecture PDFs, SQLite (with its built-in full-text search) through Node's built-in driver. Amazon Bedrock for the model.
 - The diagram editor is plain SVG, so loops and parallel edges draw properly.
 
 ## Still open
