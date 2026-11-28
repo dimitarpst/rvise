@@ -201,6 +201,9 @@ export function startPractice(via: Via, courseId: string, learnerCode?: string) 
 const exercisesOf = (code: string, courseId: string) =>
   db().prepare("SELECT * FROM exercises WHERE learner = ? AND course_id = ? ORDER BY created_at, rowid").all(code, courseId) as ExerciseRow[];
 
+/** A learner's exercises on concepts the course still has. One whose concept the lecturer took out is left where it is and never asked for again. */
+const liveOf = (code: string, c: Course) => exercisesOf(code, c.id).filter((r) => c.concepts.some((k) => k.id === r.concept_id));
+
 function progressOf(code: string, c: Course) {
   const rows = exercisesOf(code, c.id);
   const concepts = c.concepts.map((k) => {
@@ -219,8 +222,11 @@ function progressOf(code: string, c: Course) {
       solved: solved.length,
       firstTry,
       fixedButCouldNotSayWhy: unexplained,
-      /** 0 to 1. A first-try fix counts fully, a later fix half. Three first-try fixes is mastery. */
-      mastery: Math.min(1, Math.round(((firstTry + (solved.length - firstTry) * 0.5) / 3) * 100) / 100),
+      /**
+       * 0 to 1. A first-try fix counts fully, a later fix half, and either counts half of that when the reason
+       * given was wrong or "I don't know": fixing it is not yet knowing why. Three first-try fixes with a reason is mastery.
+       */
+      mastery: Math.min(1, Math.round((solved.reduce((sum, r) => sum + (r.attempts === 1 ? 1 : 0.5) * (r.reflection_clear === 0 ? 0.5 : 1), 0) / 3) * 100) / 100),
       level: Math.min(3, practice.startLevel + sure) as Level,
       misconceptions: Object.entries(seen).map(([code_, times]) => ({ code: code_, text: misText(k, code_), times })),
     };
@@ -278,7 +284,7 @@ function view(r: ExerciseRow) {
 
 /** Picks what to practice next: first what was just missed, then the weakest concept, harder as it goes. */
 function choose(code: string, c: Course, wanted?: string): { conceptId: string; level: Level; focus?: string; why: string } {
-  const rows = exercisesOf(code, c.id);
+  const rows = liveOf(code, c);
   const progress = progressOf(code, c);
   const levelOf = (id: string) => progress.concepts.find((x) => x.conceptId === id)!.level;
   const last = rows.at(-1);
@@ -326,8 +332,12 @@ export function nextExercise(via: Via, learnerCode: string, courseId: string, co
   return step(via, "next_exercise", { learner: learnerCode, input: { courseId, conceptId } }, async () => {
     learner(learnerCode);
     const c = courseFor(learnerCode, courseId);
-    const last = exercisesOf(learnerCode, c.id).at(-1);
-    if (last && (last.status === "open" || last.reflection === null)) {
+    if (!c.concepts.length) throw new Refused("This course has nothing to practice yet.");
+    const last = liveOf(learnerCode, c).at(-1);
+    // An open exercise is picked up again, unless another concept was asked for by name: then that one is
+    // opened and the open one is set aside. A solved one still wants its reason first, whatever is asked for.
+    const setAside = !!conceptId && last?.status === "open" && concept(c, conceptId).id !== last.concept_id;
+    if (last && !setAside && (last.status === "open" || last.reflection === null)) {
       return { ...view(last), resumed: true, why: last.status === "open" ? "This exercise is still open." : "Say why it was wrong to close this exercise first. \"I don't know\" is an answer too." };
     }
     const pick = choose(learnerCode, c, conceptId);

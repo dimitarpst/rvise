@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { allowed, courseForOwner, saveCourse } from "./accounts";
+import { allowed, courseForOwner, publishCourse, saveCourse } from "./accounts";
 import { Refused, step, type Via } from "./base";
 import { ask } from "./coach";
 import type { Chart, Code, Concept, Flow, Groups, Statement } from "./course";
@@ -82,6 +82,8 @@ export function addLecture(via: Via, userId: string, courseId: string, fileName:
 export function removeLecture(via: Via, userId: string, courseId: string, file: string) {
   return step(via, "remove_lecture", { input: { courseId, file } }, async () => {
     const owned = courseForOwner(userId, courseId);
+    // Taking out the file that held every concept leaves nothing to hand to students: the course goes back to a draft.
+    if (owned.status === "published" && owned.course.concepts.every((k) => k.file === file)) await publishCourse(via, userId, courseId, false);
     db().prepare("DELETE FROM slides WHERE course_id = ? AND file = ?").run(courseId, file);
     db().prepare("DELETE FROM slides_search WHERE course_id = ? AND file = ?").run(courseId, file);
     const names = lectureFiles(courseId).map((f) => f.file);
@@ -357,11 +359,18 @@ export function proposeConcepts(via: Via, userId: string, courseId: string, file
 
 // ───────────────────────── the lecturer's review ─────────────────────────
 
+/** A course students can open keeps at least one concept: with none there is nothing to hand them. */
+function keepsOne(owned: { status: string }, left: Concept[]) {
+  if (owned.status === "published" && !left.length) throw new Refused("Students can open this course, so it needs at least one concept. Take it back to a draft first.");
+}
+
 /** The lecturer takes out a concept they don't want practiced. */
 export function removeConcept(via: Via, userId: string, courseId: string, conceptId: string) {
   return step(via, "remove_concept", { input: { courseId, conceptId } }, async () => {
     const owned = courseForOwner(userId, courseId);
-    await saveCourse(via, userId, courseId, { concepts: owned.course.concepts.filter((k) => k.id !== conceptId) });
+    const left = owned.course.concepts.filter((k) => k.id !== conceptId);
+    keepsOne(owned, left);
+    await saveCourse(via, userId, courseId, { concepts: left });
   });
 }
 

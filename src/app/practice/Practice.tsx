@@ -48,6 +48,12 @@ export function Practice({ storageKey, concept, course, learner, exercise }: { s
         if (!learner) localStorage.setItem(storageKey, opened.learnerCode);
         setCode(opened.learnerCode);
         setExerciseId(opened.exerciseId);
+        // A concept asked for by name is asked for once: a reload carries on where the student is, not back at that concept.
+        if (concept) {
+          const url = new URL(location.href);
+          url.searchParams.delete("concept");
+          history.replaceState(null, "", url);
+        }
       },
       (e) => setError(e instanceof Error ? e.message : "Couldn't open an exercise."),
     );
