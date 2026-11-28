@@ -1,12 +1,17 @@
 import type { Metadata } from "next";
 import { app } from "@/config/app";
+import { scrub } from "@/core/scrub";
 import { recentSteps } from "@/core/service";
 import { Stage, Title } from "@/components/app/motion";
 
 export const metadata: Metadata = { title: `Step log · ${app.displayName}` };
 export const dynamic = "force-dynamic";
 
-const short = (s: string | null, n: number) => (s ? (s.length > n ? `${s.slice(0, n)}…` : s) : "");
+// Anyone can open this page, so a line shows what happened, not who it was or what they wrote.
+const short = (stored: string | null, n: number) => {
+  const s = scrub(stored);
+  return s.length > n ? `${s.slice(0, n)}…` : s;
+};
 
 export default function Log() {
   const steps = recentSteps(100);

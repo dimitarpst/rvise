@@ -31,7 +31,8 @@ export default function Privacy() {
       <section className="grid gap-2">
         <h2 className="text-xl font-semibold">Who sees it</h2>
         <ul className="list-disc space-y-1 pl-5">
-          <li>Your lecturer sees class totals only, such as how many students got a concept right on the first try. Never your name, your email or your answers.</li>
+          <li>Your lecturer sees class totals, such as how many students got a concept right on the first try, and a few of the sentences students wrote on why something was wrong, with no name or code next to them. Never your name, your email or which answers were yours. So don&rsquo;t put your name in those sentences.</li>
+          <li>The step log is public, so anyone can see that the system works as described. It shows what happened, not who it was or what they wrote.</li>
           <li>To word hints and replies, the text of the exercise and of what you wrote is sent to a language model (Claude, through Amazon Bedrock in Frankfurt). It is not used to train models.</li>
           <li>If you use {app.displayName} inside an AI assistant, that assistant&rsquo;s own privacy terms also apply to your chat.</li>
           <li>We don&rsquo;t sell or share your data with anyone else, and there are no ads or trackers.</li>
