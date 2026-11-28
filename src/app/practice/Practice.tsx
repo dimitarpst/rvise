@@ -7,8 +7,23 @@ import { ExercisePlayer } from "@/exercise/ExercisePlayer";
 import { ExerciseSkeleton } from "@/exercise/ExerciseSkeleton";
 import "@/exercise/exercise.css";
 
+const RELOADED = "practice.reloaded";
+
 const unwrap = async <T,>(call: Promise<Result<T>>): Promise<T> => {
-  const r = await call;
+  let r: Result<T>;
+  try {
+    r = await call;
+  } catch (e) {
+    // The site was updated while this page was open, so the page is asking for something the new version
+    // no longer has. Everything is kept on the server: load the new page once and carry on.
+    if (e instanceof Error && /Server Action|was not found on the server|Failed to fetch/i.test(e.message) && !sessionStorage.getItem(RELOADED)) {
+      sessionStorage.setItem(RELOADED, "1");
+      location.reload();
+      return new Promise<T>(() => {});
+    }
+    throw new Error("The connection dropped. Reload the page; your progress is saved.");
+  }
+  sessionStorage.removeItem(RELOADED);
   if (!r.ok) throw new Error(r.error);
   return r.data;
 };
