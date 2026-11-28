@@ -8,6 +8,7 @@ import { CodeBoxes } from "@/components/app/CodeBoxes";
 import { Button } from "@/components/ui/button";
 import { app } from "@/config/app";
 import { courseByCode, JOIN_CODE_LENGTH, joinCourse, setRole } from "@/core/accounts";
+import { Stage, Title } from "@/components/app/motion";
 
 export const metadata: Metadata = { title: `Join a course · ${app.displayName}` };
 
@@ -21,13 +22,13 @@ export default async function JoinCode({ params, searchParams }: PageProps<"/joi
 
   if (!course) {
     return (
-      <main className="mx-auto grid w-full max-w-md gap-6 px-4 py-14">
+      <Stage className="mx-auto grid w-full max-w-md gap-6 px-4 py-14">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">No course has that code</h1>
+          <Title text="No course has that code" />
           <p className="mt-1 text-muted-foreground">Check it against what your lecturer showed and type it again.</p>
         </div>
         <CodeBoxes length={JOIN_CODE_LENGTH} />
-      </main>
+      </Stage>
     );
   }
 
@@ -40,10 +41,10 @@ export default async function JoinCode({ params, searchParams }: PageProps<"/joi
   }
 
   return (
-    <main className="mx-auto grid w-full max-w-md gap-6 px-4 py-14">
+    <Stage className="mx-auto grid w-full max-w-md gap-6 px-4 py-14">
       <div>
         <p className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">You&rsquo;re joining</p>
-        <h1 className="mt-1 text-3xl font-bold tracking-tight">{course.title}</h1>
+        <Title text={course.title} className="mt-1 text-3xl font-bold tracking-tight" />
         <p className="mt-1 text-muted-foreground">
           {course.concepts} {course.concepts === 1 ? "concept" : "concepts"} to practice. Your lecturer sees class totals, never your name.
         </p>
@@ -61,6 +62,6 @@ export default async function JoinCode({ params, searchParams }: PageProps<"/joi
           </Link>
         </Button>
       )}
-    </main>
+    </Stage>
   );
 }

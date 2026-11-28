@@ -138,3 +138,11 @@
     @apply font-sans;
   }
 }
+/* Bars grow to their value when they appear, instead of standing there finished. */
+@keyframes fill-in-slide { from { transform: translateX(-100%); } }
+@keyframes fill-in-width { from { width: 0; } }
+.fill-in-slide { animation: fill-in-slide 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.25s backwards; }
+.fill-in-width { animation: fill-in-width 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.25s backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .fill-in-slide, .fill-in-width { animation: none; }
+}

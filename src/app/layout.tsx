@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { app } from "@/config/app";
 import "./globals.css";
+import { Backdrop, Sparks } from "@/components/app/motion";
 
 const geistSans = Geist({ variable: "--font-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
@@ -24,6 +25,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
+        <Backdrop />
+        <Sparks>
         <NextTopLoader color="var(--mark)" height={3} showSpinner={false} shadow={false} />
         <header className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 py-4">
           <Link href={user ? "/home" : "/"} className="font-mono text-xl font-bold tracking-tight">
@@ -54,6 +57,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <footer className="mx-auto w-full max-w-5xl px-4 py-6 text-sm text-muted-foreground">
           <Link href="/privacy" className="underline">Privacy</Link>
         </footer>
+        </Sparks>
         <Toaster position="bottom-center" />
       </body>
     </html>

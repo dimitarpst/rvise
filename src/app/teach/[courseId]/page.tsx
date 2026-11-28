@@ -18,6 +18,7 @@ import { lectureFiles } from "@/core/lecture";
 import { classOverview } from "@/core/service";
 import { isSpot } from "@/core/spot";
 import { MIN_STATEMENTS } from "@/core/statement";
+import { Reveal, Stage } from "@/components/app/motion";
 
 export const metadata: Metadata = { title: `Course · ${app.displayName}` };
 
@@ -45,7 +46,7 @@ export default async function CoursePage({ params }: PageProps<"/teach/[courseId
   if (!owns(user.id, courseId)) notFound();
   const who: Who = { userId: user.id, learner: user.learner, courseId };
   return (
-    <main className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-8 sm:py-10">
+    <Stage className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-8 sm:py-10">
       <Suspense fallback={<TitleSkeleton />}>
         <Heading {...who} />
       </Suspense>
@@ -55,14 +56,14 @@ export default async function CoursePage({ params }: PageProps<"/teach/[courseId
       <Suspense fallback={<TabsSkeleton />}>
         <Sections {...who} />
       </Suspense>
-    </main>
+    </Stage>
   );
 }
 
 async function Heading({ userId, learner, courseId }: Who) {
   const { c, published, concepts } = await load(userId, learner, courseId);
   return (
-    <div className="flex flex-wrap items-start justify-between gap-4">
+    <Reveal className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
         <Link href="/teach" className="text-sm text-muted-foreground underline">Courses</Link>
         <h1 className="mt-1 flex flex-wrap items-center gap-3 text-3xl font-bold tracking-tight">
@@ -71,7 +72,7 @@ async function Heading({ userId, learner, courseId }: Who) {
         </h1>
       </div>
       <CourseControls courseId={courseId} published={published} ready={concepts.length > 0} />
-    </div>
+    </Reveal>
   );
 }
 
@@ -119,6 +120,7 @@ async function Sections({ userId, learner, courseId }: Who) {
   // The tab a lecturer needs now: upload first, then review, then the class.
   const tab = !files.length ? "lecture" : !published || !attempted ? "practice" : "class";
   return (
+    <Reveal>
     <Tabs defaultValue={tab} className="gap-5">
       <TabsList className="h-auto rounded-full p-1">
         <TabsTrigger value="lecture" className="rounded-full px-4 py-1.5">Lecture</TabsTrigger>
@@ -212,6 +214,7 @@ async function Sections({ userId, learner, courseId }: Who) {
         )}
       </TabsContent>
     </Tabs>
+    </Reveal>
   );
 }
 

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { app } from "@/config/app";
 import { recentSteps } from "@/core/service";
+import { Stage, Title } from "@/components/app/motion";
 
 export const metadata: Metadata = { title: `Step log · ${app.displayName}` };
 export const dynamic = "force-dynamic";
@@ -10,9 +11,9 @@ const short = (s: string | null, n: number) => (s ? (s.length > n ? `${s.slice(0
 export default function Log() {
   const steps = recentSteps(100);
   return (
-    <main className="mx-auto grid w-full max-w-5xl gap-4 px-4 py-10">
+    <Stage className="mx-auto grid w-full max-w-5xl gap-4 px-4 py-10">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Step log</h1>
+        <Title text="Step log" />
         <p className="text-muted-foreground">
           The last {steps.length} steps, newest first: what was called, through which door, and what came back.
         </p>
@@ -42,6 +43,6 @@ export default function Log() {
           </tbody>
         </table>
       </div>
-    </main>
+    </Stage>
   );
 }

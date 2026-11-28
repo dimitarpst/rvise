@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { currentUser, googleEnabled } from "@/auth";
 import { app } from "@/config/app";
 import { SignIn } from "./SignIn";
+import { Stage, Title } from "@/components/app/motion";
 
 export const metadata: Metadata = { title: `Sign in · ${app.displayName}` };
 
@@ -11,9 +12,9 @@ export default async function SignInPage({ searchParams }: PageProps<"/signin">)
   if (await currentUser()) redirect("/home");
   const lecturer = (await searchParams).as === "lecturer";
   return (
-    <main className="mx-auto grid w-full max-w-md gap-6 px-4 py-14">
+    <Stage className="mx-auto grid w-full max-w-md gap-6 px-4 py-14">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">{lecturer ? "Set up your course" : "Sign in"}</h1>
+        <Title text={lecturer ? "Set up your course" : "Sign in"} />
         <p className="mt-1 text-muted-foreground">
           {lecturer
             ? "Upload your slides, get a code for your students, and see where the class goes wrong. You only ever see class totals."
@@ -21,6 +22,6 @@ export default async function SignInPage({ searchParams }: PageProps<"/signin">)
         </p>
       </div>
       <SignIn google={googleEnabled} storageKey={`${app.name}.learner`} lead={lecturer ? "lecturer" : "student"} />
-    </main>
+    </Stage>
   );
 }

@@ -8,6 +8,7 @@ import { CardsSkeleton } from "@/components/app/skeletons";
 import { Badge } from "@/components/ui/badge";
 import { app } from "@/config/app";
 import { coursesTaught } from "@/core/accounts";
+import { Reveal, Stage, Title } from "@/components/app/motion";
 
 export const metadata: Metadata = { title: `Courses · ${app.displayName}` };
 
@@ -16,11 +17,11 @@ export default async function Teach() {
   if (!user) redirect("/signin");
   if (user.role !== "lecturer") redirect("/home");
   return (
-    <main className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-8 sm:py-10">
+    <Stage className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-8 sm:py-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">Your courses</p>
-          <h1 className="text-3xl font-bold tracking-tight">{user.name}</h1>
+          <Title text={user.name} />
         </div>
         <NewCourse />
       </div>
@@ -30,7 +31,7 @@ export default async function Teach() {
       <p className="text-sm text-muted-foreground">
         Want to see what a class view looks like with data? The open demo course has <Link href="/class" className="underline">one anyone can look at</Link>.
       </p>
-    </main>
+    </Stage>
   );
 }
 
@@ -49,7 +50,7 @@ async function CourseCards({ userId }: { userId: string }) {
     );
   }
   return (
-    <section className="grid gap-3 md:grid-cols-2">
+    <Reveal stagger={0.08} className="grid gap-3 md:grid-cols-2">
       {courses.map((c) => (
         <Link key={c.courseId} href={`/teach/${c.courseId}`} className="rounded-3xl border bg-card p-5 transition-colors hover:border-foreground">
           <div className="flex items-start justify-between gap-3">
@@ -62,6 +63,6 @@ async function CourseCards({ userId }: { userId: string }) {
           <p className="mt-3 font-mono text-2xl font-bold tracking-[0.2em]">{c.joinCode}</p>
         </Link>
       ))}
-    </section>
+    </Reveal>
   );
 }
