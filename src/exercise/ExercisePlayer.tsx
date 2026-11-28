@@ -39,7 +39,7 @@ const stored = (key: string | undefined): Outcome[] => {
 
 export function ExercisePlayer({ api, exerciseId, lesson, homeHref }: { api: PlayerApi; exerciseId: string; lesson?: { length: number; key?: string }; homeHref?: string }) {
   const [moved, setMoved] = useState<{ from: string; to: string } | null>(null);
-  const [outcomes, setAll] = useState<Outcome[]>(() => stored(lesson?.key).slice(0, Math.max(0, (lesson?.length ?? 1) - 1)));
+  const [outcomes, setAll] = useState<Outcome[]>(() => stored(lesson?.key).slice(0, lesson?.length ?? 0));
   const setOutcomes = (next: Outcome[]) => {
     setAll(next);
     try {
@@ -48,7 +48,9 @@ export function ExercisePlayer({ api, exerciseId, lesson, homeHref }: { api: Pla
       // Storage is full or switched off: the bar just won't survive a reload.
     }
   };
-  const [finished, setFinished] = useState<Where | null>(null);
+  // A lesson whose last exercise was closed before the page was reloaded comes back on its finish screen
+  // ("reloaded"), not on one exercise more than the lesson has.
+  const [finished, setFinished] = useState<Where | "reloaded" | null>(() => (lesson && stored(lesson.key).length >= lesson.length ? "reloaded" : null));
   // An earlier exercise of this lesson that the student went back to look at.
   const [peek, setPeek] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,6 +61,12 @@ export function ExercisePlayer({ api, exerciseId, lesson, homeHref }: { api: Pla
   if (lesson && finished) {
     const firstTry = outcomes.filter((o) => o.attempts === 1).length;
     const again = () => {
+      // After a reload the next exercise is already open: it is the one this screen was started on.
+      if (finished === "reloaded") {
+        setOutcomes([]);
+        setFinished(null);
+        return;
+      }
       setBusy(true);
       setError(null);
       api.next(finished.learnerCode, finished.courseId).then(
