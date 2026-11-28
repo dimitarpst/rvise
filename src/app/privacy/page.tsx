@@ -4,7 +4,7 @@ import { Stage, Title } from "@/components/app/motion";
 
 export const metadata: Metadata = { title: `Privacy · ${app.displayName}` };
 
-const REPO = "https://github.com/dimitarpst/rvise";
+const REPO = app.repo;
 
 // What the app keeps about people, in plain words. Keep this in step with the code.
 export default function Privacy() {

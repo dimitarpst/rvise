@@ -46,7 +46,7 @@ export function Sparks({ children }: { children: ReactNode }) {
       sparkWidth={2}
       duration={420}
       disabled={quiet(path)}
-      className="flex min-h-full flex-col"
+      className="flex min-h-full flex-1 flex-col"
     >
       {children}
     </ClickSpark>

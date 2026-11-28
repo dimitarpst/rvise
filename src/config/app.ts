@@ -8,6 +8,7 @@ export const app = {
   mcpServerName: "rvise",
   version: "0.1.0",
   url: process.env.APP_URL ?? "https://rvise.govrse.app",
+  repo: "https://github.com/dimitarpst/rvise",
 } as const;
 
 // Level 1 has no loops or parallel edges. A new learner starts here; set it to 1 for a gentler start.
