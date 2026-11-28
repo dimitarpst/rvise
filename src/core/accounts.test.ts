@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  courseByCode, coursesTaught, createCourse, deleteCourse, guest, joinCourse, JOIN_CODE_LENGTH, newCodeForCourse, owns, publishCourse, saveCourse, setRole, signIn, userByLearner,
+  courseByCode, coursesTaught, createCourse, deleteCourse, emailSignIn, guest, joinCourse, JOIN_CODE_LENGTH, newCodeForCourse, owns, publishCourse, saveCourse, setRole, signIn, userByLearner,
 } from "./accounts";
 import { demoCourse } from "./course";
 import { db, resetDb } from "./db";
@@ -209,5 +209,34 @@ describe("open courses", () => {
     // With several lecture files, the source names the file the concept is in.
     const fresh = await startPractice("web", "newer");
     expect((await nextExercise("web", fresh.learnerCode, "newer")).concept.source).toBe("Week 1, slides 5 to 7");
+  });
+});
+
+describe("email accounts", () => {
+  it("makes the account the first time and asks for the same password after that", async () => {
+    const made = await emailSignIn("web", { email: "Ada@Example.org", password: "correct horse" });
+    expect(made).toMatchObject({ email: "ada@example.org", name: "ada", role: null });
+    expect((await emailSignIn("web", { email: " ada@example.org ", password: "correct horse" })).id).toBe(made.id);
+    await expect(emailSignIn("web", { email: "ada@example.org", password: "another one" })).rejects.toThrow(/doesn't match/);
+  });
+
+  it("refuses what isn't an address or is too short a password, and keeps no password in the user row or the log", async () => {
+    await expect(emailSignIn("web", { email: "ada", password: "correct horse" })).rejects.toThrow(/email/);
+    await expect(emailSignIn("web", { email: "ada@example.org", password: "short" })).rejects.toThrow(/at least 8/);
+    const made = await emailSignIn("web", { email: "ada@example.org", password: "correct horse" });
+    expect(JSON.stringify(made)).not.toContain("correct horse");
+    expect(Object.keys(made)).not.toContain("password");
+    const logged = db().prepare("SELECT input, output FROM steps WHERE action = 'sign_in_email'").all() as { input: string | null; output: string | null }[];
+    expect(JSON.stringify(logged)).not.toContain("correct horse");
+  });
+
+  it("leaves a Google account to Google, and hands an address to its owner when they prove it", async () => {
+    const google = await signIn("web", { email: "grace@example.org" });
+    await expect(emailSignIn("web", { email: "grace@example.org", password: "correct horse" })).rejects.toThrow(/Google/);
+    // Someone makes an account for an address that isn't theirs; then the owner signs in with Google.
+    const squatted = await emailSignIn("web", { email: "linus@example.org", password: "not the owner" });
+    expect((await signIn("web", { email: "linus@example.org" })).id).toBe(squatted.id);
+    await expect(emailSignIn("web", { email: "linus@example.org", password: "not the owner" })).rejects.toThrow(/Google/);
+    expect(google.email).toBe("grace@example.org");
   });
 });

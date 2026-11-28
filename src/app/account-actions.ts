@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { currentUser, signIn, signOut } from "@/auth";
-import { createCourse, deleteCourse, joinCourse, newCodeForCourse, publishCourse, setRole, type Role } from "@/core/accounts";
+import { createCourse, deleteCourse, emailSignIn as emailAccount, joinCourse, newCodeForCourse, publishCourse, setRole, type Role } from "@/core/accounts";
 import { Refused } from "@/core/base";
 import { proposeConcepts, removeConcept, removeLecture, removeStatement } from "@/core/lecture";
 import type { Result } from "./actions";
@@ -35,6 +35,17 @@ export async function guestSignIn(role: Role, adopt?: string | null, next?: stri
 /** `lead` is who the visitor said they are, so a first-time user is asked the role question with theirs on top. */
 export async function googleSignIn(lead: Role, next?: string) {
   await signIn("google", { redirectTo: afterJoin(next) ?? (lead === "lecturer" ? "/home?as=lecturer" : "/home") });
+}
+
+/**
+ * Email and password. A new address makes the account, a known one signs in. What is wrong with the form
+ * comes back as a message; when it is right this redirects and never returns.
+ */
+export async function emailSignIn(email: string, password: string, lead: Role, next?: string) {
+  const checked = await guard(() => emailAccount("web", { email, password }));
+  if (!checked.ok) return checked;
+  await signIn("email", { email, password, redirectTo: afterJoin(next) ?? (lead === "lecturer" ? "/home?as=lecturer" : "/home") });
+  return checked;
 }
 
 export async function signOutAction() {

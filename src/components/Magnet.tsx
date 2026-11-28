@@ -157,7 +157,10 @@ const Magnet = ({
     onActiveChange
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Kept current in an effect, not during render (react-hooks/refs).
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     const wrapper = wrapperRef.current;

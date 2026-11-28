@@ -1,9 +1,9 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
-import { guest, signIn as accountFor, userById, type Role, type User } from "@/core/accounts";
+import { emailSignIn, guest, signIn as accountFor, userById, type Role, type User } from "@/core/accounts";
 
-// Sign-in for the website. Google when its keys are set (AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET), and a guest
+// Sign-in for the website. Google when its keys are set (AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET), an email and a password, and a guest
 // account so the tool can be tried without signing up. Either way the person ends up as a row in "users".
 
 export const googleEnabled = !!(process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET);
@@ -14,6 +14,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   pages: { signIn: "/signin" },
   providers: [
     ...(googleEnabled ? [Google] : []),
+    Credentials({
+      id: "email",
+      credentials: { email: {}, password: {} },
+      // The form has already been checked by the server action, which shows what was wrong. This checks again.
+      async authorize(input) {
+        if (typeof input.email !== "string" || typeof input.password !== "string") return null;
+        try {
+          const user = await emailSignIn("web", { email: input.email, password: input.password });
+          return { id: user.id, name: user.name };
+        } catch {
+          return null;
+        }
+      },
+    }),
     Credentials({
       id: "guest",
       credentials: { role: {}, adopt: {} },

@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { Refused, step, type Via } from "./base";
 import type { Course } from "./course";
 import { db } from "./db";
@@ -51,7 +51,45 @@ export function signIn(via: Via, who: { email: string; name?: string | null; ado
     const email = who.email.trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw new Refused("That isn't an email address.");
     const found = db().prepare("SELECT * FROM users WHERE email = ?").get(email) as User | undefined;
+    // An email account is made without a confirmation mail, so anyone could have made one for this address.
+    // The owner proving the address (this sign-in) takes it over: the password set by whoever made it stops working.
+    if (found) db().prepare("DELETE FROM passwords WHERE user_id = ?").run(found.id);
     return found ?? createUser(email, who.name?.trim() || email.split("@")[0], null, who.adoptLearner);
+  });
+}
+
+export const MIN_PASSWORD = 8;
+const hashPassword = (password: string, salt = randomBytes(16).toString("hex")) => `${salt}:${scryptSync(password, salt, 32).toString("hex")}`;
+function passwordMatches(password: string, stored: string) {
+  const [salt, hash] = stored.split(":");
+  const given = scryptSync(password, salt, 32);
+  const kept = Buffer.from(hash, "hex");
+  return given.length === kept.length && timingSafeEqual(given, kept);
+}
+
+/**
+ * Sign-in with an email and a password. The first time an address is used it makes the account; after that
+ * the password has to match. No confirmation mail is sent: the address is a name to sign in with, not proof
+ * of who owns it (see signIn for what happens when the owner turns up).
+ */
+export function emailSignIn(via: Via, who: { email: string; password: string; name?: string | null; role?: Role | null }) {
+  // The password never goes into the step log: nothing is passed as input.
+  return step(via, "sign_in_email", {}, () => {
+    const email = who.email.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 200) throw new Refused("That isn't an email address.");
+    if (typeof who.password !== "string" || who.password.length < MIN_PASSWORD) throw new Refused(`Use a password of at least ${MIN_PASSWORD} characters.`);
+    if (who.password.length > 200) throw new Refused("That password is too long.");
+    const d = db();
+    const found = d.prepare("SELECT * FROM users WHERE email = ?").get(email) as User | undefined;
+    if (!found) {
+      const user = createUser(email, who.name?.trim() || email.split("@")[0], who.role ?? null);
+      d.prepare("INSERT INTO passwords (user_id, hash) VALUES (?, ?)").run(user.id, hashPassword(who.password));
+      return user;
+    }
+    const kept = d.prepare("SELECT hash FROM passwords WHERE user_id = ?").get(found.id) as { hash: string } | undefined;
+    if (!kept) throw new Refused("This address signs in with Google.");
+    if (!passwordMatches(who.password, kept.hash)) throw new Refused("That password doesn't match this address.");
+    return found;
   });
 }
 

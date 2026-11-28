@@ -17,6 +17,11 @@ CREATE TABLE IF NOT EXISTS users (
   learner TEXT NOT NULL UNIQUE,
   created_at INTEGER NOT NULL
 );
+-- Only for accounts made with an email and a password. Kept apart from "users" so a user row never carries it.
+CREATE TABLE IF NOT EXISTS passwords (
+  user_id TEXT PRIMARY KEY,
+  hash TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS enrollments (
   learner TEXT NOT NULL,
   course_id TEXT NOT NULL,
@@ -81,7 +86,7 @@ CREATE TABLE IF NOT EXISTS steps (
 const holder = globalThis as { __db?: DatabaseSync; __schema?: number };
 
 // Raise this whenever the schema below changes, so a connection kept across a reload is brought up to date.
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 
 export function db(): DatabaseSync {
   if (holder.__db && holder.__schema === SCHEMA_VERSION) return holder.__db;
