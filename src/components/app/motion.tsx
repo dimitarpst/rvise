@@ -7,6 +7,7 @@ import ClickSpark from "@/components/ClickSpark";
 import CountUp from "@/components/CountUp";
 import DotGrid from "@/components/DotGrid";
 import SplitText from "@/components/SplitText";
+import { useDark } from "@/components/app/Theme";
 
 /**
  * The site's motion, in one place, built on React Bits. Pages use these instead of the raw components,
@@ -14,8 +15,9 @@ import SplitText from "@/components/SplitText";
  */
 
 /** The house palette as plain hex: canvases can't read CSS variables. */
-const STONE_DOT = "#c4bcbc";
-const MARK = "#c8402a";
+const LIGHT = { dot: "#c4bcbc", mark: "#c8402a" };
+const DARK = { dot: "#3d3d3d", mark: "#ff8a70" };
+const usePalette = () => (useDark() ? DARK : LIGHT);
 
 /** The exercise itself stays still: nothing may compete with the diagram. */
 const quiet = (path: string | null) => !!path?.startsWith("/practice");
@@ -23,9 +25,10 @@ const quiet = (path: string | null) => !!path?.startsWith("/practice");
 /** The dotted paper behind every page. Dots near the pointer turn red and step aside. */
 export function Backdrop() {
   const still = quiet(usePathname());
+  const { dot, mark } = usePalette();
   return (
     <div className="pointer-events-none fixed inset-0 -z-10" aria-hidden="true">
-      <DotGrid dotSize={4} gap={26} baseColor={STONE_DOT} activeColor={MARK} proximity={170} mouseInteraction={!still} clickShock={!still} />
+      <DotGrid dotSize={4} gap={26} baseColor={dot} activeColor={mark} proximity={170} mouseInteraction={!still} clickShock={!still} />
     </div>
   );
 }
@@ -33,9 +36,10 @@ export function Backdrop() {
 /** A small red spark where you click, on every page but the exercise. */
 export function Sparks({ children }: { children: ReactNode }) {
   const path = usePathname();
+  const { mark } = usePalette();
   return (
     <ClickSpark
-      sparkColor={MARK}
+      sparkColor={mark}
       sparkCount={7}
       sparkSize={9}
       sparkRadius={20}

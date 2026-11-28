@@ -58,7 +58,7 @@ function Round() {
               <div className="flex items-center gap-2">
                 <span
                   className={`grid size-7 shrink-0 place-items-center rounded-full font-mono text-sm transition-colors duration-300 ${
-                    i <= active ? "bg-mark text-white" : "border bg-card text-muted-foreground"
+                    i <= active ? "bg-mark text-primary-foreground" : "border bg-card text-muted-foreground"
                   }`}
                 >
                   {i + 1}

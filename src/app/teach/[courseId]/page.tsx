@@ -105,7 +105,7 @@ async function Status({ userId, learner, courseId }: Who) {
       <ol className="grid gap-2 sm:grid-cols-3">
         {steps.map(([label, done], i) => (
           <li key={label} className={`flex items-center gap-3 rounded-3xl border p-4 ${i === now ? "border-foreground bg-card" : "text-muted-foreground"}`}>
-            <span className={`grid size-7 shrink-0 place-items-center rounded-full text-sm font-bold ${done ? "bg-ok text-white" : i === now ? "bg-primary text-primary-foreground" : "bg-accent"}`}>
+            <span className={`grid size-7 shrink-0 place-items-center rounded-full text-sm font-bold ${done ? "bg-ok text-primary-foreground" : i === now ? "bg-primary text-primary-foreground" : "bg-accent"}`}>
               {done ? <Check className="size-4" /> : i + 1}
             </span>
             <span className="font-medium">{label}</span>
