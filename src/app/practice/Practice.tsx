@@ -1,0 +1,71 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { explainAction, loadAction, nextAction, openExercise, reflectAction, submitAction, type Result } from "@/app/actions";
+import type { PlayerApi } from "@/exercise/api";
+import { ExercisePlayer } from "@/exercise/ExercisePlayer";
+import "@/exercise/exercise.css";
+
+const unwrap = async <T,>(call: Promise<Result<T>>): Promise<T> => {
+  const r = await call;
+  if (!r.ok) throw new Error(r.error);
+  return r.data;
+};
+
+const api: PlayerApi = {
+  load: (id) => unwrap(loadAction(id)),
+  submit: (id, code, graph) => unwrap(submitAction(id, code, graph)),
+  reflect: (id, code, text) => unwrap(reflectAction(id, code, text)),
+  next: (code, course) => unwrap(nextAction(code, course)),
+  explain: (id, code, question) => unwrap(explainAction(id, code, question)),
+};
+
+export function Practice({ storageKey }: { storageKey: string }) {
+  const [exerciseId, setExerciseId] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const open = (learnerCode: string | null) =>
+    unwrap(openExercise(learnerCode)).then(
+      (opened) => {
+        localStorage.setItem(storageKey, opened.learnerCode);
+        setCode(opened.learnerCode);
+        setExerciseId(opened.exerciseId);
+      },
+      (e) => setError(e instanceof Error ? e.message : "Couldn't open an exercise."),
+    );
+
+  useEffect(() => {
+    // Runs once: the stored code decides who is practising.
+    void open(localStorage.getItem(storageKey));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className="grid gap-4">
+      {exerciseId ? (
+        <ExercisePlayer api={api} exerciseId={exerciseId} />
+      ) : (
+        <div className="sx sx-card sx-loading">{error ?? "Loading the exercise…"}</div>
+      )}
+      {code && (
+        <p className="text-center text-sm text-muted-foreground">
+          You are anonymous learner <code className="font-mono">{code}</code>.{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => {
+              localStorage.removeItem(storageKey);
+              setCode(null);
+              setExerciseId(null);
+              setError(null);
+              void open(null);
+            }}
+          >
+            Start as a new learner
+          </button>
+        </p>
+      )}
+    </div>
+  );
+}
