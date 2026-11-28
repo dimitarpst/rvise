@@ -21,6 +21,8 @@ export function ExercisePlayer({ api, exerciseId }: { api: PlayerApi; exerciseId
 function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerciseId: string) => void }) {
   const [ex, setEx] = useState<Loaded | null>(null);
   const [graph, setGraph] = useState<Graph | null>(null);
+  const [pick, setPick] = useState<string | null>(null);
+  const [tried, setTried] = useState<string[]>([]);
   const [wrong, setWrong] = useState<Wrong | null>(null);
   const [right, setRight] = useState<Right | null>(null);
   const [done, setDone] = useState<Reflected | null>(null);
@@ -39,6 +41,7 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
         if (!live) return;
         setEx(loaded);
         setGraph(loaded.lastSubmitted ?? loaded.graph);
+        setTried(loaded.tried);
       },
       (e) => live && setError(message(e)),
     );
@@ -59,7 +62,7 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
     }
   }, []);
 
-  if (!ex || !graph) return <div className="sx sx-card sx-loading">{error ?? "Loading the exercise…"}</div>;
+  if (!ex || (!graph && !ex.statements)) return <div className="sx sx-card sx-loading">{error ?? "Loading the exercise…"}</div>;
 
   const solved = ex.status === "solved" || !!right;
   const reflected = !!done || (ex.status === "solved" && !!ex.reflection);
@@ -68,11 +71,17 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
 
   const check = () =>
     run(async () => {
-      const result = await api.submit(ex.exerciseId, ex.learnerCode, graph);
+      const answer = ex.statements ? (pick ? { pick } : null) : graph;
+      if (!answer) return;
+      const result = await api.submit(ex.exerciseId, ex.learnerCode, answer);
+      if (!result.correct && pick) {
+        setTried((t) => [...t, pick]);
+        setPick(null);
+      }
       if (result.correct) {
         setRight(result);
         setWrong(null);
-        api.note?.(`The student fixed the diagram on attempt ${result.attempt} (${ex.concept.title}). They are now writing their one-sentence reflection in the panel.`);
+        api.note?.(`The student ${ex.statements ? "found the false sentence" : "fixed the diagram"} on attempt ${result.attempt} (${ex.concept.title}). They are now writing their one-sentence reflection in the panel.`);
       } else {
         setWrong(result);
         api.note?.(
@@ -125,7 +134,27 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
       </header>
       <p className="sx-task">{ex.task}</p>
 
-      <div className={`sx-stage${ex.reference ? " sx-stage-two" : ""}`}>
+      {ex.statements && (
+        <ul className="sx-statements">
+          {ex.statements.map((st, i) => {
+            const out = tried.includes(st.id);
+            const found = solved && pick === st.id;
+            return (
+              <li key={st.id}>
+                <button type="button" disabled={solved || out || busy} aria-pressed={pick === st.id}
+                  className={`sx-statement${pick === st.id ? " sx-picked" : ""}${out ? " sx-tried" : ""}${found ? " sx-found" : ""}`}
+                  onClick={() => setPick(pick === st.id ? null : st.id)}>
+                  <span className="sx-letter">{String.fromCharCode(65 + i)}</span>
+                  <span>{st.text}</span>
+                  {out && <span className="sx-muted">as in the lecture</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {graph && <div className={`sx-stage${ex.reference ? " sx-stage-two" : ""}`}>
         {ex.reference && (
           <figure className="sx-reference">
             <figcaption>{ex.referenceTitle ?? "Given"}</figcaption>
@@ -136,19 +165,21 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
           {ex.reference && <figcaption>{ex.title}</figcaption>}
           <GraphCanvas graph={graph} label={`${ex.title}, the diagram to repair`} edits={ex.edits} onChange={solved ? undefined : setGraph} />
         </figure>
-      </div>
+      </div>}
 
-      <ol className="sx-steps">
-        {ex.steps.map((s, i) => (
-          <li key={s} className={brokenStep === i + 1 ? "sx-broken" : undefined}>{s}</li>
-        ))}
-      </ol>
+      {!ex.statements && (
+        <ol className="sx-steps">
+          {ex.steps.map((s, i) => (
+            <li key={s} className={brokenStep === i + 1 ? "sx-broken" : undefined}>{s}</li>
+          ))}
+        </ol>
+      )}
 
       {!solved && wrong && (
         <div className="sx-note sx-note-wrong" role="status">
           <b>
             Attempt {wrong.attempt}
-            {wrong.brokenStep ? `: step ${wrong.brokenStep.number} didn't hold` : ""}
+            {ex.statements ? ": not that one" : wrong.brokenStep ? `: step ${wrong.brokenStep.number} didn't hold` : ""}
           </b>
           <p>{wrong.hint}</p>
         </div>
@@ -156,17 +187,19 @@ function Round({ api, id, onNext }: { api: PlayerApi; id: string; onNext: (exerc
 
       {!solved && (
         <div className="sx-actions">
-          <button type="button" className="sx-button" disabled={busy} onClick={check}>{busy ? "Checking…" : "Check my fix"}</button>
-          <button type="button" className="sx-link" disabled={busy} onClick={() => setGraph(ex.graph)}>Start over</button>
+          <button type="button" className="sx-button" disabled={busy || (!!ex.statements && !pick)} onClick={check}>
+            {busy ? "Checking…" : ex.statements ? "This one is wrong" : "Check my fix"}
+          </button>
+          {!ex.statements && <button type="button" className="sx-link" disabled={busy} onClick={() => setGraph(ex.graph)}>Start over</button>}
           <span className="sx-muted sx-source">{ex.concept.source}</span>
         </div>
       )}
 
       {solved && !reflected && (
         <form className="sx-note sx-note-right" onSubmit={saveReflection}>
-          <b>Fixed{attempts > 1 ? ` on attempt ${attempts}` : " on the first try"}.</b>
-          <label htmlFor={`r-${ex.exerciseId}`}>In one sentence: why was the diagram wrong?</label>
-          <textarea id={`r-${ex.exerciseId}`} rows={2} maxLength={600} value={reflection} onChange={(e) => setReflection(e.target.value)} placeholder="It was wrong because…" />
+          <b>{ex.statements ? "Found" : "Fixed"}{attempts > 1 ? ` on attempt ${attempts}` : " on the first try"}.</b>
+          <label htmlFor={`r-${ex.exerciseId}`}>{ex.statements ? "In one sentence: what should it say, and why?" : "In one sentence: why was the diagram wrong?"}</label>
+          <textarea id={`r-${ex.exerciseId}`} rows={2} maxLength={600} value={reflection} onChange={(e) => setReflection(e.target.value)} placeholder={ex.statements ? "It should say…" : "It was wrong because…"} />
           <div className="sx-actions">
             <button type="submit" className="sx-button" disabled={busy || !reflection.trim()}>{busy ? "Saving…" : "Save reflection"}</button>
           </div>

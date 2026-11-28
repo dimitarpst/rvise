@@ -23,7 +23,7 @@ function playerApi(app: App): PlayerApi {
   };
   return {
     load: (exerciseId) => call("load_exercise", { exerciseId }),
-    submit: (exerciseId, learnerCode, graph) => call("submit_fix", { exerciseId, learnerCode, graph }),
+    submit: (exerciseId, learnerCode, answer) => call("submit_fix", { exerciseId, learnerCode, ...("pick" in answer ? answer : { graph: answer }) }),
     reflect: (exerciseId, learnerCode, text) => call("submit_reflection", { exerciseId, learnerCode, text }),
     // The next exercise is asked for in the chat, so it opens as a new panel under the conversation.
     // If the host won't take a message from the panel, it opens here instead.

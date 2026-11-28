@@ -1,12 +1,30 @@
 import type { TemplateId } from "./templates";
 
+/** A sentence from the lecture, and the same sentence with one thing changed so that it is false. */
+export type Statement = {
+  id: string;
+  /** The slide the sentence comes from. */
+  slide: number;
+  right: string;
+  wrong: string;
+  /** Why the changed sentence is false. Shown only after the exercise is solved. */
+  why: string;
+};
+
 export type Concept = {
   id: string;
   title: string;
   /** Where the lecture covers it, so feedback can point the student back to the source. */
   source: string;
   summary: string;
-  template: TemplateId;
+  /** A diagram exercise type, or "statement" for a concept practised by finding the false sentence. */
+  template: TemplateId | "statement";
+  /** For a concept read from an uploaded lecture: the file and the slides it is on. */
+  file?: string;
+  from?: number;
+  to?: number;
+  /** Only for the "statement" kind. */
+  statements?: Statement[];
 };
 
 export type Course = { id: string; title: string; lecture: string; concepts: Concept[] };

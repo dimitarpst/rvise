@@ -113,3 +113,18 @@
 .sx-answer { grid-column: 1 / -1; font-size: 14px; background: var(--sx-pill); border-radius: 12px; padding: 10px 12px; white-space: pre-wrap; }
 
 @media (prefers-reduced-motion: reduce) { .sx *, .sx { transition: none !important; } }
+
+/* Statement exercises: a list of sentences, one of which was changed. */
+.sx-statements { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sx-statement {
+  display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; width: 100%; text-align: left; align-items: start;
+  padding: 12px 14px; border-radius: 16px; border: 1.5px solid var(--sx-line); background: var(--sx-bg); color: inherit; font: inherit; cursor: pointer;
+}
+.sx-statement:hover:not(:disabled) { border-color: var(--sx-ink); }
+.sx-statement .sx-letter { font-family: ui-monospace, monospace; font-weight: 700; color: var(--sx-muted); }
+.sx-statement .sx-muted { grid-column: 2; font-size: 13px; }
+.sx-statement.sx-picked { border-color: var(--sx-accent); box-shadow: inset 0 0 0 1px var(--sx-accent); }
+.sx-statement.sx-picked .sx-letter { color: var(--sx-accent); }
+.sx-statement.sx-tried { opacity: 0.6; cursor: default; }
+.sx-statement.sx-found { border-color: var(--sx-accent); text-decoration: line-through; text-decoration-color: var(--sx-accent); }
+.sx-statement:disabled { cursor: default; }

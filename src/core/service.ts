@@ -3,10 +3,12 @@ import { practice } from "@/config/app";
 import { allowed, enrolledCourseIds, newLearnerCode, userByLearner } from "./accounts";
 import { Refused, step, type Via } from "./base";
 import { coach } from "./coach";
-import type { Concept, Course } from "./course";
+import type { Concept, Course, Statement } from "./course";
 import { db } from "./db";
 import { check, generate, type ExerciseSpec } from "./exercise";
 import { GraphSchema, type Graph } from "./graph";
+import { excerpts } from "./lecture";
+import { buildStatements, statementSteps, statementTask, type StatementSpec } from "./statement";
 import { templates, type Finding, type Level } from "./templates";
 
 export { Refused, type Via };
@@ -18,6 +20,37 @@ type ExerciseRow = {
   reflection_clear: number | null;
   created_at: number; solved_at: number | null;
 };
+
+type AnySpec = ExerciseSpec | StatementSpec;
+
+const misText = (k: Concept, code: string) => (k.template === "statement" ? code : (templates[k.template].misconceptions[code] ?? code));
+const where = (f: Finding) => (f.vertices.length === 1 ? `vertex ${f.vertices[0]}` : `the pair ${f.vertices.join(" and ")}`);
+
+/** What both kinds of exercise have in common, so the rest of this file doesn't care which one it holds. */
+function shape(r: ExerciseRow, k: Concept) {
+  const spec = JSON.parse(r.spec) as AnySpec;
+  if (spec.template === "statement") {
+    const planted = JSON.parse(r.planted) as Statement;
+    return {
+      kind: "statement" as const, spec, title: k.title, task: statementTask(k, spec.shown.length), steps: [...statementSteps] as string[],
+      edits: [] as string[], misconceptions: {} as Record<string, string>,
+      /** The rule the planted mistake broke, in words. Only for after the exercise is solved. */
+      plantedStep: `The lecture says, on slide ${planted.slide}: "${planted.right}" ${planted.why}`,
+      plantedAt: `the sentence "${planted.wrong}". The lecture says, on slide ${planted.slide}: "${planted.right}" ${planted.why}`,
+      secret: [] as string[],
+    };
+  }
+  const ex = generate(spec);
+  const t = templates[spec.template];
+  const planted = JSON.parse(r.planted) as Finding;
+  return {
+    kind: "diagram" as const, spec, ex, title: ex.title, task: ex.task, steps: [...ex.steps] as string[], edits: ex.edits,
+    misconceptions: t.misconceptions,
+    plantedStep: t.steps[planted.step],
+    plantedAt: `${where(planted)}: ${t.steps[planted.step]}`,
+    secret: planted.vertices,
+  };
+}
 
 // ───────────────────────── courses and learners ─────────────────────────
 
@@ -99,7 +132,7 @@ function progressOf(code: string, c: Course) {
       /** 0 to 1. A first-try fix counts fully, a later fix half. Three first-try fixes is mastery. */
       mastery: Math.min(1, Math.round(((firstTry + (solved.length - firstTry) * 0.5) / 3) * 100) / 100),
       level: Math.min(3, practice.startLevel + sure) as Level,
-      misconceptions: Object.entries(seen).map(([code_, times]) => ({ code: code_, text: templates[k.template].misconceptions[code_] ?? code_, times })),
+      misconceptions: Object.entries(seen).map(([code_, times]) => ({ code: code_, text: misText(k, code_), times })),
     };
   });
   return { exercisesDone: rows.filter((r) => r.status === "solved").length, concepts };
@@ -128,20 +161,21 @@ function owned(exerciseId: string, learnerCode: string): ExerciseRow {
 
 /** What the student and the assistant may see of an exercise: everything except where the mistake is. */
 function view(r: ExerciseRow) {
-  const spec = JSON.parse(r.spec) as ExerciseSpec;
-  const ex = generate(spec);
   const c = course(r.course_id);
   const k = concept(c, r.concept_id);
+  const x = shape(r, k);
   return {
     exerciseId: r.id,
     learnerCode: r.learner,
     courseId: c.id,
     concept: { conceptId: k.id, title: k.title, source: `${c.lecture}, ${k.source}` },
-    level: spec.level,
-    title: ex.title,
-    task: ex.task,
-    steps: ex.steps,
-    edits: ex.edits,
+    /** "diagram": repair a drawing. "statement": find the sentence that isn't what the lecture says. */
+    kind: x.kind,
+    level: x.spec.level,
+    title: x.title,
+    task: x.task,
+    steps: x.steps,
+    edits: x.kind === "diagram" ? x.edits : { edges: false, values: false },
     status: r.status,
     attempts: r.attempts,
     needsReflection: r.status === "solved" && !r.reflection,
@@ -194,14 +228,20 @@ export function nextExercise(via: Via, learnerCode: string, courseId: string, co
       return { ...view(last), resumed: true, why: last.status === "open" ? "This exercise is still open." : "Write the reflection for this exercise first." };
     }
     const pick = choose(learnerCode, c, conceptId);
-    const spec: ExerciseSpec = {
-      template: concept(c, pick.conceptId).template, level: pick.level, seed: randomBytes(4).readUInt32BE(0),
-      ...(pick.focus ? { focus: pick.focus } : {}),
-    };
-    const ex = generate(spec);
+    const k = concept(c, pick.conceptId);
+    const seed = randomBytes(4).readUInt32BE(0);
+    let spec: AnySpec;
+    let planted: Finding | Statement;
+    if (k.template === "statement") {
+      const before = exercisesOf(learnerCode, c.id).filter((r) => r.concept_id === k.id).at(-1);
+      ({ spec, planted } = buildStatements(k, pick.level, seed, before ? (JSON.parse(before.planted) as Statement).id : undefined));
+    } else {
+      spec = { template: k.template, level: pick.level, seed, ...(pick.focus ? { focus: pick.focus } : {}) };
+      planted = generate(spec).planted;
+    }
     const id = randomUUID();
     db().prepare("INSERT INTO exercises (id, learner, course_id, concept_id, spec, planted, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(id, learnerCode, c.id, pick.conceptId, JSON.stringify(spec), JSON.stringify(ex.planted), Date.now());
+      .run(id, learnerCode, c.id, pick.conceptId, JSON.stringify(spec), JSON.stringify(planted), Date.now());
     return { ...view(row(id)), resumed: false, why: pick.why };
   });
 }
@@ -210,32 +250,68 @@ export function nextExercise(via: Via, learnerCode: string, courseId: string, co
 export function loadExercise(via: Via, exerciseId: string) {
   return step(via, "load_exercise", { exerciseId }, () => {
     const r = row(exerciseId);
-    const ex = generate(JSON.parse(r.spec) as ExerciseSpec);
+    const x = shape(r, concept(course(r.course_id), r.concept_id));
     const last = db().prepare("SELECT graph FROM attempts WHERE exercise_id = ? ORDER BY id DESC LIMIT 1").get(exerciseId) as { graph: string } | undefined;
+    const ex = x.kind === "diagram" ? x.ex : null;
     return {
       ...view(r),
-      graph: ex.broken,
-      lastSubmitted: last ? (JSON.parse(last.graph) as Graph) : null,
-      reference: ex.reference ?? null,
-      referenceTitle: ex.referenceTitle ?? null,
+      graph: ex?.broken ?? null,
+      lastSubmitted: ex && last ? (JSON.parse(last.graph) as Graph) : null,
+      reference: ex?.reference ?? null,
+      referenceTitle: ex?.referenceTitle ?? null,
+      /** For a statement exercise: the sentences, one of which was changed, and the ones already tried. */
+      statements: x.kind === "statement" ? x.spec.shown : null,
+      tried: x.kind === "statement"
+        ? (db().prepare("SELECT graph FROM attempts WHERE exercise_id = ? AND correct = 0 ORDER BY id").all(exerciseId) as { graph: string }[]).map((a) => (JSON.parse(a.graph) as { pick: string }).pick)
+        : [],
       reflection: r.reflection,
       reflectionFeedback: r.reflection_feedback,
     };
   });
 }
 
-const where = (f: Finding) => (f.vertices.length === 1 ? `vertex ${f.vertices[0]}` : `the pair ${f.vertices.join(" and ")}`);
+/** Grades the sentence a student picked as the false one. Code knows which one was changed. */
+function submitPick(r: ExerciseRow, c: Course, k: Concept, spec: StatementSpec, answer: unknown) {
+  const pick = (answer as { pick?: unknown } | null)?.pick;
+  const chosen = typeof pick === "string" ? spec.shown.find((x) => x.id === pick) : undefined;
+  if (!chosen) throw new Refused("Pick one of the sentences.");
+  const planted = JSON.parse(r.planted) as Statement;
+  const correct = chosen.id === planted.id;
+  const attempt = r.attempts + 1;
+  const d = db();
+  d.prepare("INSERT INTO attempts (exercise_id, learner, at, graph, correct, step, misconception, planted_fixed) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)")
+    .run(r.id, r.learner, Date.now(), JSON.stringify({ pick: chosen.id }), correct ? 1 : 0, correct ? null : 0, correct ? 1 : 0);
+  d.prepare("UPDATE exercises SET attempts = ?, status = ?, solved_at = ? WHERE id = ?").run(attempt, correct ? "solved" : "open", correct ? Date.now() : null, r.id);
+  const source = `${c.lecture}, ${k.source}`;
+  if (correct) {
+    return {
+      correct: true as const, attempt,
+      whatWasWrong: `The lecture says, on slide ${planted.slide}: "${planted.right}" ${planted.why}`,
+      concept: k.summary, source,
+      next: "Now write one sentence: what should that sentence say, and why?",
+      needsReflection: true,
+    };
+  }
+  const from = (k.statements ?? []).find((x) => x.id === chosen.id)?.slide;
+  return {
+    correct: false as const, attempt, unchanged: false, originalMistakeFixed: false, newMistakes: 0,
+    brokenStep: { number: 1, text: statementSteps[0] as string },
+    hint: `That sentence is what the lecture says${from ? ` (slide ${from})` : ""}. One of the others was changed: read each one against ${k.source}.`,
+    source,
+  };
+}
 
-/** Grades a submitted diagram. The rule decides; the model only words the hint. */
+/** Grades a submitted answer: a repaired diagram, or the sentence picked as false. The rule decides; the model only words the hint. */
 export function submitFix(via: Via, exerciseId: string, learnerCode: string, graph: unknown) {
   return step(via, "submit_fix", { learner: learnerCode, exerciseId, input: { graph } }, async () => {
     const r = owned(exerciseId, learnerCode);
     if (r.status === "solved") throw new Refused("This exercise is already solved.");
-    const parsed = GraphSchema.safeParse(graph);
-    if (!parsed.success) throw new Refused("That isn't a valid diagram.");
-    const spec = JSON.parse(r.spec) as ExerciseSpec;
     const c = course(r.course_id);
     const k = concept(c, r.concept_id);
+    const spec = JSON.parse(r.spec) as AnySpec;
+    if (spec.template === "statement") return submitPick(r, c, k, spec, graph);
+    const parsed = GraphSchema.safeParse(graph);
+    if (!parsed.success) throw new Refused("That isn't a valid diagram.");
     const t = templates[spec.template];
     const verdict = check(spec, parsed.data);
     if (verdict.rejected) throw new Refused(verdict.rejected);
@@ -290,15 +366,13 @@ export function submitReflection(via: Via, exerciseId: string, learnerCode: stri
     if (r.reflection) throw new Refused("This exercise already has its reflection.");
     if (!text.trim()) throw new Refused("Write a sentence: why was the diagram wrong?");
     const clean = text.trim().slice(0, 600);
-    const spec = JSON.parse(r.spec) as ExerciseSpec;
     const c = course(r.course_id);
     const k = concept(c, r.concept_id);
-    const t = templates[spec.template];
-    const planted = JSON.parse(r.planted) as Finding;
+    const x = shape(r, k);
     const judged = await coach.reflection({
       concept: k, reflection: clean, attempts: r.attempts,
-      plantedStep: t.steps[planted.step],
-      misconception: r.misconception ? (t.misconceptions[r.misconception] ?? null) : null,
+      plantedStep: x.plantedStep,
+      misconception: r.misconception ? (x.misconceptions[r.misconception] ?? null) : null,
     });
     const feedback = judged.feedback;
     db().prepare("UPDATE exercises SET reflection = ?, reflection_feedback = ?, reflection_clear = ? WHERE id = ?").run(clean, feedback, judged.clear ? 1 : 0, exerciseId);
@@ -318,25 +392,23 @@ export function submitReflection(via: Via, exerciseId: string, learnerCode: stri
 export function explain(via: Via, exerciseId: string, learnerCode: string, question: string) {
   return step(via, "explain", { learner: learnerCode, exerciseId, input: { question } }, async () => {
     const r = owned(exerciseId, learnerCode);
-    const spec = JSON.parse(r.spec) as ExerciseSpec;
     const c = course(r.course_id);
     const k = concept(c, r.concept_id);
-    const t = templates[spec.template];
-    const ex = generate(spec);
-    const planted = JSON.parse(r.planted) as Finding;
+    const x = shape(r, k);
     const tries = db().prepare("SELECT correct, step, misconception, planted_fixed FROM attempts WHERE exercise_id = ? ORDER BY id").all(exerciseId) as
       { correct: number; step: number | null; misconception: string | null; planted_fixed: number }[];
     const solved = r.status === "solved";
     const answer = await coach.explain({
-      concept: k, lecture: c.lecture, task: ex.task, steps: t.steps, question: question.trim().slice(0, 600), solved,
+      concept: k, lecture: c.lecture, task: x.task, steps: x.steps, question: question.trim().slice(0, 600), solved,
+      slides: excerpts(c.id, k),
       attempts: tries.map((a) => ({
         correct: !!a.correct,
-        brokenStep: a.step === null ? null : t.steps[a.step],
-        misconception: a.misconception ? (t.misconceptions[a.misconception] ?? null) : null,
+        brokenStep: a.step === null ? null : x.steps[a.step],
+        misconception: a.misconception ? (x.misconceptions[a.misconception] ?? null) : null,
       })),
       // Until it is solved, the model isn't told where the mistake is, so it can't give it away.
-      planted: solved ? `${where(planted)}: ${t.steps[planted.step]}` : null,
-      secret: solved ? [] : planted.vertices,
+      planted: solved ? x.plantedAt : null,
+      secret: solved ? [] : x.secret,
     });
     return { answer, source: `${c.lecture}, ${k.source}`, solved };
   });
@@ -350,34 +422,34 @@ export function explain(via: Via, exerciseId: string, learnerCode: string, quest
 export function exerciseContext(via: Via, exerciseId: string, learnerCode: string) {
   return step(via, "exercise_context", { learner: learnerCode, exerciseId }, () => {
     const r = owned(exerciseId, learnerCode);
-    const spec = JSON.parse(r.spec) as ExerciseSpec;
     const c = course(r.course_id);
     const k = concept(c, r.concept_id);
-    const t = templates[spec.template];
-    const ex = generate(spec);
-    const planted = JSON.parse(r.planted) as Finding;
+    const x = shape(r, k);
     const tries = db().prepare("SELECT correct, step, misconception, planted_fixed FROM attempts WHERE exercise_id = ? ORDER BY id").all(exerciseId) as
       { correct: number; step: number | null; misconception: string | null; planted_fixed: number }[];
     const solved = r.status === "solved";
     return {
       exerciseId,
       status: r.status,
-      level: spec.level,
+      kind: x.kind,
+      level: x.spec.level,
       concept: { title: k.title, summary: k.summary, source: `${c.lecture}, ${k.source}` },
-      task: ex.task,
-      reasoningSteps: t.steps,
+      /** The text of the slides this concept is on, when the lecture was uploaded. Name the slide number when you use it. */
+      lectureSlides: excerpts(c.id, k),
+      task: x.task,
+      reasoningSteps: x.steps,
       attempts: tries.map((a, i) => ({
         number: i + 1,
         correct: !!a.correct,
-        brokenStep: a.step === null ? null : t.steps[a.step],
-        suggestsBelief: a.misconception ? (t.misconceptions[a.misconception] ?? null) : null,
+        brokenStep: a.step === null ? null : x.steps[a.step],
+        suggestsBelief: a.misconception ? (x.misconceptions[a.misconception] ?? null) : null,
         originalMistakeFixed: !!a.planted_fixed,
       })),
-      plantedMistake: solved ? `${where(planted)}: ${t.steps[planted.step]}` : null,
+      plantedMistake: solved ? x.plantedAt : null,
       reflection: r.reflection,
       howToAnswer: solved
         ? "The exercise is solved, so you may discuss the mistake openly. Stay with this concept and this part of the lecture."
-        : "Answer in the context of this exercise: say which step of the reasoning to check and how, and point to the part of the lecture. You have not been told where the mistake is, so don't guess a vertex, edge or value, and don't give the answer even if asked. Keep it short; the student is working in the panel.",
+        : "Answer in the context of this exercise: say which step of the reasoning to check and how, and point to the part of the lecture. You have not been told where the mistake is, so don't guess a vertex, edge, value or sentence, and don't give the answer even if asked. Keep it short; the student is working in the panel.",
     };
   });
 }
@@ -419,7 +491,7 @@ export function classOverview(via: Via, courseId: string, lecturerLearnerCode?: 
         /** Students who repaired the diagram but whose reflection gave no clear reason. */
         fixedButCouldNotSayWhy: { exercises: unexplained.length, learners: new Set(unexplained.map((r) => r.learner)).size },
         misconceptions: [...counts].map(([code, n]) => ({
-          code, text: templates[k.template].misconceptions[code] ?? code, exercises: n.exercises, learners: n.learners.size,
+          code, text: misText(k, code), exercises: n.exercises, learners: n.learners.size,
         })).sort((a, b) => b.learners - a.learners || b.exercises - a.exercises),
       };
     });
@@ -433,4 +505,42 @@ export function classOverview(via: Via, courseId: string, lecturerLearnerCode?: 
 export function recentSteps(limit = 50) {
   return db().prepare("SELECT id, at, via, action, learner, exercise_id AS exerciseId, input, output, ok, ms FROM steps ORDER BY id DESC LIMIT ?").all(Math.min(200, limit)) as
     { id: number; at: number; via: string; action: string; learner: string | null; exerciseId: string | null; input: string | null; output: string | null; ok: number; ms: number }[];
+}
+
+// ───────────────────────── the student's own view ─────────────────────────
+
+const DAY = 86_400_000;
+
+/** Everything a student's dashboard shows: their courses with progress, and what they did in the last two weeks. */
+export function studentOverview(via: Via, learnerCode: string) {
+  return step(via, "student_overview", { learner: learnerCode }, async () => {
+    learner(learnerCode);
+    const courses = (await listCourses(via, learnerCode)).map((c) => {
+      const progress = progressOf(learnerCode, course(c.courseId));
+      const upcoming = progress.concepts.length ? choose(learnerCode, course(c.courseId)) : null;
+      return {
+        ...c, progress,
+        mastery: progress.concepts.length ? Math.round((progress.concepts.reduce((sum, k) => sum + k.mastery, 0) / progress.concepts.length) * 100) / 100 : 0,
+        next: upcoming && { conceptId: upcoming.conceptId, title: concept(course(c.courseId), upcoming.conceptId).title, why: upcoming.why },
+      };
+    });
+    const rows = db().prepare("SELECT status, attempts, reflection_clear, solved_at, created_at FROM exercises WHERE learner = ?").all(learnerCode) as
+      Pick<ExerciseRow, "status" | "attempts" | "reflection_clear" | "solved_at" | "created_at">[];
+    const solved = rows.filter((r) => r.status === "solved");
+    const today = Math.floor(Date.now() / DAY);
+    const days = Array.from({ length: 14 }, (_, i) => {
+      const day = today - 13 + i;
+      return { day: new Date(day * DAY).toISOString().slice(0, 10), solved: solved.filter((r) => Math.floor((r.solved_at ?? 0) / DAY) === day).length };
+    });
+    return {
+      courses,
+      totals: {
+        solved: solved.length,
+        firstTry: solved.filter((r) => r.attempts === 1).length,
+        fixedButCouldNotSayWhy: solved.filter((r) => r.reflection_clear === 0).length,
+        open: rows.length - solved.length,
+      },
+      days,
+    };
+  });
 }

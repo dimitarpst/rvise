@@ -20,15 +20,16 @@ const api: PlayerApi = {
   explain: (id, code, question) => unwrap(explainAction(id, code, question)),
 };
 
-export function Practice({ storageKey, concept }: { storageKey: string; concept?: string }) {
+/** With a learner the signed-in student practises; without one, an anonymous learner remembered by this browser. */
+export function Practice({ storageKey, concept, course, learner }: { storageKey: string; concept?: string; course?: string; learner?: string }) {
   const [exerciseId, setExerciseId] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const open = (learnerCode: string | null) =>
-    unwrap(openExercise(learnerCode, concept)).then(
+    unwrap(openExercise(learnerCode, concept, course)).then(
       (opened) => {
-        localStorage.setItem(storageKey, opened.learnerCode);
+        if (!learner) localStorage.setItem(storageKey, opened.learnerCode);
         setCode(opened.learnerCode);
         setExerciseId(opened.exerciseId);
       },
@@ -37,7 +38,7 @@ export function Practice({ storageKey, concept }: { storageKey: string; concept?
 
   useEffect(() => {
     // Runs once: the stored code decides who is practising.
-    void open(localStorage.getItem(storageKey));
+    void open(learner ?? localStorage.getItem(storageKey));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -48,7 +49,7 @@ export function Practice({ storageKey, concept }: { storageKey: string; concept?
       ) : (
         <div className="sx sx-card sx-loading">{error ?? "Loading the exercise…"}</div>
       )}
-      {code && (
+      {code && !learner && (
         <p className="text-center text-sm text-muted-foreground">
           You are anonymous learner <code className="font-mono">{code}</code>.{" "}
           <button

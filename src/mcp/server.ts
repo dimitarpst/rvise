@@ -101,11 +101,11 @@ export function server(): McpServer {
 
   registerAppTool(mcp, "submit_fix", {
     title: "Submit the repaired diagram",
-    description: "Checks the student's repaired diagram, for the exercise panel.",
-    inputSchema: z.object({ exerciseId: EXERCISE, learnerCode: LEARNER, graph: GraphSchema }),
+    description: "Checks the student's answer, for the exercise panel: the repaired diagram, or the sentence picked as the false one.",
+    inputSchema: z.object({ exerciseId: EXERCISE, learnerCode: LEARNER, graph: GraphSchema.optional(), pick: z.string().max(80).optional() }),
     annotations: WRITES,
     _meta: { ui: { resourceUri: PANEL_URI, visibility: ["app"] } },
-  }, ({ exerciseId, learnerCode, graph }) => answer(() => submitFix("panel", exerciseId, learnerCode, graph)));
+  }, ({ exerciseId, learnerCode, graph, pick }) => answer(() => submitFix("panel", exerciseId, learnerCode, graph ?? { pick })));
 
   mcp.registerTool("submit_reflection", {
     title: "Submit the reflection",

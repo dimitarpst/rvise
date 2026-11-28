@@ -50,13 +50,13 @@ describe("the learning loop", () => {
       return { learnerCode, ex, shown: await loadExercise("web", ex.exerciseId) };
     };
     let state = await reachLoop();
-    const loopOf = (g: typeof state.shown.graph) => g.vertices.find((v) => loopsAt(g, v.id) > 0)!;
-    while (loopOf(state.shown.graph).value !== degree(state.shown.graph, loopOf(state.shown.graph).id)) state = await reachLoop();
+    const loopOf = (g: NonNullable<typeof state.shown.graph>) => g.vertices.find((v) => loopsAt(g, v.id) > 0)!;
+    while (loopOf(state.shown.graph!).value !== degree(state.shown.graph!, loopOf(state.shown.graph!).id)) state = await reachLoop();
     const { learnerCode } = state;
     let { ex, shown } = state;
-    const loopVertex = () => loopOf(shown.graph);
+    const loopVertex = () => loopOf(shown.graph!);
     // The student "corrects" the loop vertex by counting the loop once.
-    const lowered = withValue(shown.graph, loopVertex().id, degree(shown.graph, loopVertex().id) - 1);
+    const lowered = withValue(shown.graph!, loopVertex().id, degree(shown.graph!, loopVertex().id) - 1);
     const wrong = await submitFix("web", ex.exerciseId, learnerCode, lowered);
     if (wrong.correct) throw new Error("expected a wrong attempt");
     expect(wrong.brokenStep?.number).toBe(3);
@@ -70,7 +70,7 @@ describe("the learning loop", () => {
     ex = await nextExercise("web", learnerCode, COURSE);
     expect(specOf(ex.exerciseId).focus).toBe("loop-counted-once");
     shown = await loadExercise("web", ex.exerciseId);
-    expect(shown.graph.vertices.some((v) => loopsAt(shown.graph, v.id) > 0)).toBe(true);
+    expect(shown.graph!.vertices.some((v) => loopsAt(shown.graph!, v.id) > 0)).toBe(true);
 
     const progress = await getProgress("web", learnerCode, COURSE);
     expect(progress.concepts[0].misconceptions[0]).toMatchObject({ code: "loop-counted-once", times: 1 });

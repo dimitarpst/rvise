@@ -13,7 +13,8 @@ export type Opened = Awaited<ReturnType<typeof nextExercise>>;
  */
 export type PlayerApi = {
   load: (exerciseId: string) => Promise<Loaded>;
-  submit: (exerciseId: string, learnerCode: string, graph: Graph) => Promise<Feedback>;
+  /** The repaired diagram, or for a statement exercise the sentence picked as the false one. */
+  submit: (exerciseId: string, learnerCode: string, answer: Graph | { pick: string }) => Promise<Feedback>;
   reflect: (exerciseId: string, learnerCode: string, text: string) => Promise<Reflected>;
   /** Opens the next exercise. Null means it was asked for in the chat and opens there, not in this screen. */
   next: (learnerCode: string, courseId: string) => Promise<Opened | null>;

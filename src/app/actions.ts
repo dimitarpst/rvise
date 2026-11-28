@@ -40,7 +40,7 @@ export async function loadAction(exerciseId: string) {
   return guard(() => loadExercise("web", exerciseId));
 }
 
-export async function submitAction(exerciseId: string, learnerCode: string, graph: Graph) {
+export async function submitAction(exerciseId: string, learnerCode: string, graph: Graph | { pick: string }) {
   return guard(() => submitFix("web", exerciseId, learnerCode, graph));
 }
 
