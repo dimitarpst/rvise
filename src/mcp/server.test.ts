@@ -117,3 +117,14 @@ describe("the MCP endpoint", () => {
     expect(second.data.courseId).toBe(made.courseId);
   });
 });
+
+describe("the server's identity", () => {
+  it("tells the assistant its name, website and icon", async () => {
+    const { json } = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+    const info = json.result.serverInfo as { title: string; websiteUrl: string; icons: { src: string; mimeType: string }[] };
+    expect(info.title).toBeTruthy();
+    expect(info.websiteUrl).toMatch(/^https?:\/\//);
+    expect(info.icons[0].mimeType).toBe("image/png");
+    expect(info.icons.every((icon) => icon.src.startsWith(`data:${icon.mimeType};base64,`))).toBe(true);
+  });
+});

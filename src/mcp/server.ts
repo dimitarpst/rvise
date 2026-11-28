@@ -11,6 +11,7 @@ import { practiceOwnMaterial } from "@/core/own";
 import {
   classOverview, defaultCourse, exerciseContext, getProgress, listCourses, loadExercise, nextExercise, Refused, startPractice, submitFix, submitReflection, type Via,
 } from "@/core/service";
+import { ICONS } from "./icon";
 
 const PANEL_URI = `ui://${app.mcpServerName}/exercise.html`;
 
@@ -69,7 +70,10 @@ const COURSE = z.string().max(60).describe("Course id from list_courses.");
 const EXERCISE = z.string().uuid().describe("The exerciseId that next_exercise returned.");
 
 export function server(): McpServer {
-  const mcp = new McpServer({ name: app.mcpServerName, title: app.displayName, version: app.version }, { instructions: INSTRUCTIONS });
+  const mcp = new McpServer(
+    { name: app.mcpServerName, title: app.displayName, version: app.version, description: app.tagline, websiteUrl: app.url, icons: ICONS },
+    { instructions: INSTRUCTIONS },
+  );
   const via: Via = "mcp";
 
   mcp.registerTool("list_courses", {
